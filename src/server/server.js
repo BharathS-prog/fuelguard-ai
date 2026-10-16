@@ -1,133 +1,218 @@
+
+const express = require("express");
 const http = require("http");
+const WebSocket = require("ws");
 
-const SERVER_PORT = 3001;
-const WOKWI_URL = "http://127.0.0.1:9080/api/status";
+const app = express();
+const server = http.createServer(app);
+const wss = new WebSocket.Server({ server });
 
-const defaultHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
-  "Cache-Control": "no-store",
+const PORT = 3001;
+const MAX_HISTORY = 100;
+const MAX_EVENTS = 100;
+
+app.use(express.json());
+
+let latestData = {
+  temperature: 22,
+  accelerationX: 0,
+  accelerationY: 0,
+  accelerationZ: 9.81,
+  motion: 0,
+  riskLevel: 0,
+  riskName: "STABLE",
+  message: "Normal operation",
+  buzzerSilenced: false,
 };
 
-function sendJson(res, statusCode, data) {
-  res.writeHead(statusCode, {
-    "Content-Type": "application/json; charset=utf-8",
-    ...defaultHeaders,
-  });
+let sensorHistory = [];
+let riskEvents = [];
+let lastRiskLevel = null;
 
-  res.end(JSON.stringify(data));
-}
+function addSensorReading(data) {
+  const timestamp = new Date().toISOString();
 
-async function getWokwiData() {
-  const controller = new AbortController();
+  const reading = {
+    ...data,
+    timestamp,
+  };
 
-  const timeout = setTimeout(() => {
-    controller.abort();
-  }, 2000);
+  sensorHistory.push(reading);
 
-  try {
-    const response = await fetch(WOKWI_URL, {
-      method: "GET",
-      signal: controller.signal,
-    });
+  if (sensorHistory.length > MAX_HISTORY) {
+    sensorHistory.shift();
+  }
 
-    if (!response.ok) {
-      throw new Error(`Wokwi returned HTTP ${response.status}`);
-    }
-
-    const data = await response.json();
-
-    return {
-      connected: true,
-      source: "WOKWI",
-      receivedAt: new Date().toISOString(),
-      ...data,
+  // Record an event only when the risk level changes.
+  if (lastRiskLevel !== data.riskLevel) {
+    const event = {
+      timestamp,
+      previousRiskLevel: lastRiskLevel,
+      riskLevel: data.riskLevel,
+      riskName: data.riskName,
+      message: data.message,
     };
-  } finally {
-    clearTimeout(timeout);
-  }
-}
 
-const server = http.createServer(async (req, res) => {
-  const requestUrl = new URL(
-    req.url,
-    `http://${req.headers.host || "localhost"}`
-  );
+    riskEvents.push(event);
 
-  if (req.method === "OPTIONS") {
-    res.writeHead(204, defaultHeaders);
-    res.end();
-    return;
-  }
-
-  if (req.method === "GET" && requestUrl.pathname === "/api/health") {
-    sendJson(res, 200, {
-      server: "FuelGuard AI server",
-      status: "online",
-      port: SERVER_PORT,
-      wokwiGateway: "http://127.0.0.1:9080",
-      time: new Date().toISOString(),
-    });
-
-    return;
-  }
-
-  if (
-    req.method === "GET" &&
-    requestUrl.pathname === "/api/wokwi/status"
-  ) {
-    try {
-      const data = await getWokwiData();
-
-      sendJson(res, 200, data);
-    } catch (error) {
-      sendJson(res, 503, {
-        connected: false,
-        source: "WOKWI",
-        error:
-          error.name === "AbortError"
-            ? "Wokwi gateway request timed out."
-            : error.message,
-        message:
-          "Wokwi is not reachable. Make sure the Wokwi simulation and Private IoT Gateway are running.",
-        gateway: "http://127.0.0.1:9080",
-        receivedAt: new Date().toISOString(),
-      });
+    if (riskEvents.length > MAX_EVENTS) {
+      riskEvents.shift();
     }
 
-    return;
+    console.log(
+      `RISK EVENT: ${data.riskName} (Level ${data.riskLevel})`
+    );
+
+    lastRiskLevel = data.riskLevel;
   }
 
-  if (req.method === "GET" && requestUrl.pathname === "/") {
-    sendJson(res, 200, {
-      name: "FuelGuard AI Server",
-      status: "online",
-      endpoints: [
-        "/api/health",
-        "/api/wokwi/status",
-      ],
-    });
+  return reading;
+}
 
-    return;
-  }
-
-  sendJson(res, 404, {
-    error: "Not found",
+app.get("/", (req, res) => {
+  res.json({
+    status: "FuelGuard AI server running",
+    mode: "REAL WOKWI DATA",
+    latestData,
+    historyCount: sensorHistory.length,
+    eventCount: riskEvents.length,
   });
 });
 
-server.listen(SERVER_PORT, () => {
-  console.log("");
-  console.log("========================================");
-  console.log("      FuelGuard AI Local Server");
-  console.log("========================================");
-  console.log(`Server: http://localhost:${SERVER_PORT}`);
-  console.log(`Health: http://localhost:${SERVER_PORT}/api/health`);
+app.get("/api/data", (req, res) => {
+  res.json(latestData);
+});
+
+app.get("/api/wokwi/status", (req, res) => {
+  res.json(latestData);
+});
+
+// Get recent sensor readings.
+app.get("/api/history", (req, res) => {
+  const requestedLimit = Number.parseInt(req.query.limit, 10);
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.max(1, Math.min(requestedLimit, MAX_HISTORY))
+    : MAX_HISTORY;
+
+  res.json({
+    count: sensorHistory.length,
+    history: sensorHistory.slice(-limit),
+  });
+});
+
+// Get recent risk-level changes.
+app.get("/api/events", (req, res) => {
+  const requestedLimit = Number.parseInt(req.query.limit, 10);
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.max(1, Math.min(requestedLimit, MAX_EVENTS))
+    : MAX_EVENTS;
+
+  res.json({
+    count: riskEvents.length,
+    events: riskEvents.slice(-limit),
+  });
+});
+
+// Receive data from Python bridge.
+app.post("/api/wokwi/data", (req, res) => {
+  const data = req.body;
+
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid sensor data",
+    });
+  }
+
+  const numericFields = [
+    "temperature",
+    "accelerationX",
+    "accelerationY",
+    "accelerationZ",
+    "motion",
+    "riskLevel",
+  ];
+
+  for (const field of numericFields) {
+    if (
+      data[field] === undefined ||
+      data[field] === null ||
+      !Number.isFinite(Number(data[field]))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid or missing field: ${field}`,
+      });
+    }
+  }
+
+  const level = Number(data.riskLevel);
+
+  if (!Number.isInteger(level) || level < 0 || level > 4) {
+    return res.status(400).json({
+      success: false,
+      message: "riskLevel must be an integer from 0 to 4",
+    });
+  }
+
+  latestData = {
+    temperature: Number(data.temperature),
+    accelerationX: Number(data.accelerationX),
+    accelerationY: Number(data.accelerationY),
+    accelerationZ: Number(data.accelerationZ),
+    motion: Number(data.motion),
+    riskLevel: level,
+    riskName: String(data.riskName ?? "UNKNOWN"),
+    message: String(data.message ?? ""),
+    buzzerSilenced: Boolean(data.buzzerSilenced),
+  };
+
+  const reading = addSensorReading(latestData);
+
   console.log(
-    `Wokwi:  http://localhost:${SERVER_PORT}/api/wokwi/status`
+    `Received: ${reading.riskName} | ` +
+    `Temp: ${reading.temperature}°C | ` +
+    `Motion: ${reading.motion}`
   );
-  console.log("========================================");
-  console.log("");
-  console.log("Waiting for Wokwi ESP32 data...");
+
+  const message = JSON.stringify(reading);
+  let dashboardCount = 0;
+
+  wss.clients.forEach((client) => {
+    if (client.readyState === WebSocket.OPEN) {
+      client.send(message);
+      dashboardCount++;
+    }
+  });
+
+  res.json({
+    success: true,
+    data: reading,
+    dashboardsUpdated: dashboardCount,
+  });
+});
+
+wss.on("connection", (ws) => {
+  console.log("React dashboard connected.");
+
+  ws.send(JSON.stringify({
+    ...latestData,
+    timestamp: new Date().toISOString(),
+  }));
+
+  ws.on("close", () => {
+    console.log("React dashboard disconnected.");
+  });
+});
+
+server.listen(PORT, () => {
+  console.log("================================");
+  console.log("       FUELGUARD AI SERVER");
+  console.log("================================");
+  console.log(`HTTP:      http://localhost:${PORT}`);
+  console.log(`WebSocket: ws://localhost:${PORT}`);
+  console.log(`History:   http://localhost:${PORT}/api/history`);
+  console.log(`Events:    http://localhost:${PORT}/api/events`);
+  console.log("Mode: REAL WOKWI DATA");
+  console.log("Waiting for Wokwi → Python → Node → React");
 });
