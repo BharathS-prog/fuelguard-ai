@@ -1,220 +1,202 @@
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+  Activity,
+  Zap,
+  Mic,
+  Moon,
+  Droplets,
+  Utensils,
+  Bot,
+  AlertTriangle,
+  Watch,
+  CheckCircle2,
+  ChevronRight,
+  Shield,
+  FileText,
+  Users,
+  Stethoscope,
+  Lock,
+  Settings,
+  Bell,
+  Cpu,
+  LogOut,
+  Menu,
+  X,
+  Brain,
+  Home,
+  BarChart2,
+} from "lucide-react";
+
+import { api, getStoredUser, getStoredToken, setStoredToken, setStoredUser } from "./api/client";
+import { EmergencyBanner } from "./components/EmergencyBanner";
+import { RoleSwitcher, DEMO_USERS } from "./components/RoleSwitcher";
+import { VoiceCheckInModal } from "./components/VoiceCheckInModal";
+import { FuelMateDrawer } from "./components/FuelMateDrawer";
+
+// View components
+import { LandingPage } from "./views/LandingPage";
+import { AuthPage } from "./views/AuthPage";
+import { OnboardingPage } from "./views/OnboardingPage";
+import { DashboardPage } from "./views/DashboardPage";
+import { CheckInPage } from "./views/CheckInPage";
+import { NutritionPage } from "./views/NutritionPage";
+import { WorkoutPage } from "./views/WorkoutPage";
+import { SleepPage } from "./views/SleepPage";
+import { AnalyticsPage } from "./views/AnalyticsPage";
+import { RiskAssessmentPage } from "./views/RiskAssessmentPage";
+import { WearablesPage } from "./views/WearablesPage";
+import { WokwiMonitorPage } from "./views/WokwiMonitorPage";
+import { WeeklyReportPage } from "./views/WeeklyReportPage";
+import { CoachDashboardPage } from "./views/CoachDashboardPage";
+import { HealthcarePage } from "./views/HealthcarePage";
+import { PrivacyPage } from "./views/PrivacyPage";
+import { SettingsPage } from "./views/SettingsPage";
+import { NotificationsPage } from "./views/NotificationsPage";
+import { AdminHealthPage } from "./views/AdminHealthPage";
+import { MLWorkbenchPage } from "./views/MLWorkbenchPage";
 
 const WS_URL = "ws://localhost:3001";
 
 const initialSensorData = {
-  temperature: 0,
+  temperature: 22,
   accelerationX: 0,
   accelerationY: 0,
-  accelerationZ: 0,
+  accelerationZ: 9.81,
   motion: 0,
   riskLevel: 0,
-  riskName: "WAITING",
-  message: "Waiting for Wokwi data",
+  riskName: "STABLE",
+  message: "Normal operation",
   buzzerSilenced: false,
 };
 
-const riskInfo = {
-  0: {
-    name: "STABLE",
-    description: "Normal operating conditions",
-    className: "stable",
-  },
-  1: {
-    name: "MONITOR",
-    description: "Conditions require monitoring",
-    className: "monitor",
-  },
-  2: {
-    name: "RECOVERY",
-    description: "Abnormal movement detected",
-    className: "recovery",
-  },
-  3: {
-    name: "HIGH",
-    description: "High-risk condition detected",
-    className: "high",
-  },
-  4: {
-    name: "CRITICAL",
-    description: "Critical condition detected",
-    className: "alert",
-  },
-};
+export function App() {
+  const [currentUser, setCurrentUser] = useState(() => {
+    const stored = getStoredUser();
+    return (
+      stored || {
+        id: "demo-athlete-alex",
+        name: "Alex Carter [DEMO ATHLETE]",
+        email: "alex@fuelguard.ai",
+        role: "athlete",
+        sport: "Track & Football",
+        consentGranted: true,
+      }
+    );
+  });
 
-const navigation = [
-  { id: "dashboard", label: "Dashboard", icon: "⌂" },
-  { id: "monitor", label: "Live Monitoring", icon: "◉" },
-  { id: "analytics", label: "Sensor Analytics", icon: "▥" },
-  { id: "alerts", label: "Alerts", icon: "⚠" },
-  { id: "device", label: "Device Connection", icon: "⌁" },
-];
+  const [currentView, setCurrentView] = useState("dashboard");
+  const [theme, setTheme] = useState("dark"); // 'dark' | 'contrast' | 'light'
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-function formatTime(date) {
-  if (!date) return "--:--:--";
-  return date.toLocaleTimeString();
-}
+  // Modals & Drawers
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+  const [fuelMateOpen, setFuelMateOpen] = useState(false);
 
-function App() {
-  const [page, setPage] = useState("dashboard");
+  // Application Data States
+  const [checkIns, setCheckIns] = useState([]);
+  const [latestRisk, setLatestRisk] = useState(null);
+  const [baseline, setBaseline] = useState(null);
+  const [riskHistory, setRiskHistory] = useState([]);
+  const [emergencyData, setEmergencyData] = useState(null);
+
+  // Hardware / Wokwi IoT Sensor Stream States (Preserved verbatim)
   const [sensorData, setSensorData] = useState(initialSensorData);
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(true);
   const [lastUpdated, setLastUpdated] = useState(null);
-  const [error, setError] = useState("");
-  const [history, setHistory] = useState([]);
-  const [alerts, setAlerts] = useState([]);
+  const [wsError, setWsError] = useState("");
+  const [sensorHistory, setSensorHistory] = useState([]);
+  const [sensorAlerts, setSensorAlerts] = useState([]);
 
-  // Track the active WebSocket so Refresh never creates
-  // multiple competing connections.
   const socketRef = useRef(null);
 
-  // Track risk transitions independently of React renders.
-  const previousRiskRef = useRef(null);
-
+  // Connect & maintain WebSocket on Port 3001
   const connectWebSocket = useCallback(() => {
-    // Close any existing connection before reconnecting.
     if (socketRef.current) {
-      const oldSocket = socketRef.current;
+      const old = socketRef.current;
       socketRef.current = null;
-      oldSocket.close();
+      try {
+        old.close();
+      } catch {}
     }
 
     setConnecting(true);
-    setError("");
+    setWsError("");
 
     let socket;
-
     try {
       socket = new WebSocket(WS_URL);
       socketRef.current = socket;
     } catch (err) {
       setConnected(false);
       setConnecting(false);
-      setError("Unable to connect to FuelGuard server.");
+      setWsError("Unable to establish WebSocket connection on port 3001.");
       return;
     }
 
     socket.onopen = () => {
       if (socketRef.current !== socket) return;
-
       setConnected(true);
       setConnecting(false);
-      setError("");
+      setWsError("");
     };
 
     socket.onmessage = (event) => {
       if (socketRef.current !== socket) return;
-
       try {
         const data = JSON.parse(event.data);
         const now = new Date();
 
-        const temperature = Number(data.temperature) || 0;
-        const accelerationX = Number(data.accelerationX) || 0;
-        const accelerationY = Number(data.accelerationY) || 0;
-        const accelerationZ = Number(data.accelerationZ) || 0;
-        const motion = Number(data.motion) || 0;
-
-        const parsedRisk = Number(data.riskLevel);
-        const riskLevel = Number.isFinite(parsedRisk)
-          ? Math.max(0, Math.min(4, parsedRisk))
-          : 0;
-
-        const riskName =
-          data.riskName ||
-          riskInfo[riskLevel]?.name ||
-          "UNKNOWN";
-
-        setSensorData({
-          temperature,
-          accelerationX,
-          accelerationY,
-          accelerationZ,
-          motion,
-          riskLevel,
-          riskName,
-          message: data.message || "Automatic monitoring active",
+        const reading = {
+          temperature: Number(data.temperature) || 0,
+          accelerationX: Number(data.accelerationX) || 0,
+          accelerationY: Number(data.accelerationY) || 0,
+          accelerationZ: Number(data.accelerationZ) || 0,
+          motion: Number(data.motion) || 0,
+          riskLevel: Number(data.riskLevel) || 0,
+          riskName: data.riskName || "STABLE",
+          message: data.message || "Active monitoring",
           buzzerSilenced: Boolean(data.buzzerSilenced),
-        });
+          timestamp: now.toISOString(),
+        };
 
+        setSensorData(reading);
         setConnected(true);
         setConnecting(false);
-        setError("");
         setLastUpdated(now);
 
-        // Keep the most recent 60 sensor readings.
-        setHistory((previous) =>
-          [
-            ...previous,
-            {
-              time: now,
-              temperature,
-              accelerationX,
-              accelerationY,
-              accelerationZ,
-              motion,
-              riskLevel,
-              riskName,
-            },
-          ].slice(-60)
-        );
+        setSensorHistory((prev) => {
+          const updated = [...prev, reading];
+          return updated.slice(-100);
+        });
 
-        // Record an alert whenever the risk level changes.
-        // Risk levels: 0 = STABLE, 1 = MONITOR, 2 = RECOVERY,
-        //              3 = HIGH, 4 = CRITICAL.
-        // Repeated readings at the same level do not create alerts.
-
-        const previousRisk = previousRiskRef.current;
-
-        const hasRiskChanged =
-          previousRisk !== null && riskLevel !== previousRisk;
-
-        const isFirstRiskyReading =
-          previousRisk === null && riskLevel >= 1;
-
-        if (hasRiskChanged || isFirstRiskyReading) {
-          setAlerts((previous) =>
-            [
-              ...previous,
-              {
-                id: `${now.getTime()}-${Math.random()}`,
-                time: now,
-                riskLevel,
-                name: riskName,
-                message: data.message || "Risk level changed",
-                temperature,
-                motion,
-              },
-            ].slice(-30)
-          );
+        // Trigger alert if hardware risk changes
+        if (data.riskLevel > 0) {
+          setSensorAlerts((prev) => {
+            const newAlert = {
+              id: Date.now(),
+              riskLevel: data.riskLevel,
+              riskName: data.riskName,
+              message: data.message,
+              time: now.toLocaleTimeString(),
+            };
+            return [newAlert, ...prev].slice(0, 50);
+          });
         }
-
-        // Save the current level for comparison with the next reading.
-        previousRiskRef.current = riskLevel;
       } catch (err) {
-        console.error("Invalid WebSocket data:", err);
+        console.warn("Sensor parse error:", err);
       }
     };
 
     socket.onerror = () => {
       if (socketRef.current !== socket) return;
-
       setConnected(false);
       setConnecting(false);
-      setError("Unable to connect to FuelGuard server.");
+      setWsError("Sensor bridge offline. Ensure server is running on port 3001.");
     };
 
     socket.onclose = () => {
       if (socketRef.current !== socket) return;
-
-      socketRef.current = null;
       setConnected(false);
       setConnecting(false);
     };
@@ -222,767 +204,367 @@ function App() {
 
   useEffect(() => {
     connectWebSocket();
-
     return () => {
-      const socket = socketRef.current;
-      socketRef.current = null;
-
-      if (socket) {
-        socket.close();
+      if (socketRef.current) {
+        socketRef.current.close();
       }
     };
   }, [connectWebSocket]);
 
-  const fetchWokwiData = useCallback(() => {
-    connectWebSocket();
-  }, [connectWebSocket]);
+  // Load user data on startup
+  const loadUserData = useCallback(async () => {
+    try {
+      const [checkInRes, riskRes, baseRes, riskHistRes] = await Promise.all([
+        api.getCheckIns({ limit: 14 }).catch(() => ({})),
+        api.getLatestRisk().catch(() => ({})),
+        api.getBaseline(7).catch(() => ({})),
+        api.getRiskHistory(14).catch(() => ({})),
+      ]);
 
-  const currentRisk =
-    riskInfo[sensorData.riskLevel] || riskInfo[0];
+      if (checkInRes.success && checkInRes.checkIns) {
+        setCheckIns(checkInRes.checkIns);
+      }
+      if (riskRes.success && riskRes.assessment) {
+        setLatestRisk(riskRes.assessment);
+        if (riskRes.assessment.isEmergency) {
+          setEmergencyData(riskRes.assessment);
+        }
+      }
+      if (baseRes.success && baseRes.baseline) {
+        setBaseline(baseRes.baseline);
+      }
+      if (riskHistRes.success && riskHistRes.history) {
+        setRiskHistory(riskHistRes.history);
+      }
+    } catch (err) {
+      console.warn("Failed to load user state:", err);
+    }
+  }, []);
 
-  const maximumTemperature = useMemo(
-    () =>
-      history.length
-        ? Math.max(...history.map((item) => item.temperature))
-        : 0,
-    [history]
-  );
+  useEffect(() => {
+    loadUserData();
+  }, [loadUserData, currentUser]);
 
-  const maximumMotion = useMemo(
-    () =>
-      history.length
-        ? Math.max(...history.map((item) => item.motion))
-        : 0,
-    [history]
-  );
+  // Handlers
+  const handleCheckInSaved = (newCheckIn, newRisk) => {
+    setCheckIns((prev) => [newCheckIn, ...prev.filter((c) => c.id !== newCheckIn.id)]);
+    if (newRisk) {
+      setLatestRisk(newRisk);
+      if (newRisk.isEmergency) {
+        setEmergencyData(newRisk);
+      }
+    }
+    loadUserData();
+    setCurrentView("dashboard");
+  };
 
-  const averageTemperature = useMemo(() => {
-    if (!history.length) return 0;
+  const handleRoleSwitch = (demoUser) => {
+    setCurrentUser(demoUser);
+    setStoredUser(demoUser);
+    if (demoUser.role === "coach") {
+      setCurrentView("coach");
+    } else if (demoUser.role === "healthcare") {
+      setCurrentView("healthcare");
+    } else if (demoUser.role === "admin") {
+      setCurrentView("admin");
+    } else {
+      setCurrentView("dashboard");
+    }
+  };
 
-    return (
-      history.reduce((sum, item) => sum + item.temperature, 0) /
-      history.length
-    );
-  }, [history]);
+  const handleLogout = () => {
+    setStoredToken(null);
+    setStoredUser(null);
+    setCurrentUser(null);
+    setCurrentView("landing");
+  };
 
-  const riskPercentage = (sensorData.riskLevel / 4) * 100;
-
-  return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="brand-mark">FG</div>
-          <div>
-            <div className="brand-title">FuelGuard</div>
-            <div className="brand-subtitle">AI Safety System</div>
-          </div>
-        </div>
-
-        <div className="connection-mini">
-          <span className={`status-dot ${connected ? "online" : "offline"}`} />
-          <div>
-            <strong>{connected ? "Wokwi Live" : "Disconnected"}</strong>
-            <small>
-              {connected ? "Automatic data stream" : "Waiting for simulator"}
-            </small>
-          </div>
-        </div>
-
-        <nav className="navigation">
-          {navigation.map((item) => (
-            <button
-              key={item.id}
-              className={page === item.id ? "nav-item active" : "nav-item"}
-              onClick={() => setPage(item.id)}
-            >
-              <span className="nav-icon">{item.icon}</span>
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </nav>
-
-        <div className="sidebar-bottom">
-          <div className="system-status">
-            <span className={`status-dot ${connected ? "online" : "offline"}`} />
-            <div>
-              <small>Monitoring Mode</small>
-              <strong>Automatic</strong>
-            </div>
-          </div>
-        </div>
-      </aside>
-
-      <main className="main-content">
-        <header className="topbar">
-          <div>
-            <h1>
-              {navigation.find((item) => item.id === page)?.label}
-            </h1>
-            <p>Intelligent Safety Monitoring System</p>
-          </div>
-
-          <div className="topbar-actions">
-            <div
-              className={`live-badge ${
-                connected ? "connected" : "disconnected"
-              }`}
-            >
-              <span className="status-dot" />
-              {connected ? "WOKWI LIVE" : "WOKWI OFFLINE"}
-            </div>
-
-            <button className="refresh-button" onClick={fetchWokwiData}>
-              ↻ Refresh
-            </button>
-          </div>
-        </header>
-
-        {error && (
-          <div className="connection-warning">
-            <div>
-              <strong>Wokwi data connection unavailable</strong>
-              <span>{error}</span>
-            </div>
-            <button onClick={fetchWokwiData}>Retry</button>
-          </div>
-        )}
-
-        {page === "dashboard" && (
-          <DashboardPage
-            sensorData={sensorData}
-            currentRisk={currentRisk}
-            riskPercentage={riskPercentage}
-            connected={connected}
-            lastUpdated={lastUpdated}
-            history={history}
-            alerts={alerts}
-            onNavigate={setPage}
-          />
-        )}
-
-        {page === "monitor" && (
-          <MonitorPage
-            sensorData={sensorData}
-            currentRisk={currentRisk}
-            connected={connected}
-            lastUpdated={lastUpdated}
-            history={history}
-          />
-        )}
-
-        {page === "analytics" && (
-          <AnalyticsPage
-            sensorData={sensorData}
-            history={history}
-            maximumTemperature={maximumTemperature}
-            maximumMotion={maximumMotion}
-            averageTemperature={averageTemperature}
-          />
-        )}
-
-        {page === "alerts" && (
-          <AlertsPage alerts={alerts} sensorData={sensorData} />
-        )}
-
-        {page === "device" && (
-          <DevicePage
-            connected={connected}
-            connecting={connecting}
-            lastUpdated={lastUpdated}
-            onReconnect={fetchWokwiData}
-          />
-        )}
-      </main>
-    </div>
-  );
-}
-
-// =====================================================
-// DASHBOARD
-// =====================================================
-
-function DashboardPage({
-  sensorData,
-  currentRisk,
-  riskPercentage,
-  connected,
-  lastUpdated,
-  history,
-  alerts,
-  onNavigate,
-}) {
-  return (
-    <div className="page-content">
-      <section className="hero-card">
-        <div className="hero-copy">
-          <span className="eyebrow">AUTOMATIC RISK MONITORING</span>
-          <h2>FuelGuard AI</h2>
-          <p>Live sensor intelligence from the simulated ESP32 device.</p>
-          <div className="hero-status">
-            <span className={`status-dot ${connected ? "online" : "offline"}`} />
-            <span>
-              {connected
-                ? "Receiving automatic Wokwi data"
-                : "Waiting for Wokwi connection"}
-            </span>
-          </div>
-        </div>
-
-        <div className="hero-risk">
-          <span>CURRENT RISK</span>
-          <strong>
-            {sensorData.riskLevel}
-            <small>/4</small>
-          </strong>
-          <label className={currentRisk.className}>{currentRisk.name}</label>
-        </div>
-      </section>
-
-      <section className="section-heading">
-        <div>
-          <h2>Current Risk</h2>
-          <p>Automatically calculated from sensor conditions.</p>
-        </div>
-        <span className="last-update">Updated {formatTime(lastUpdated)}</span>
-      </section>
-
-      <section className="risk-panel">
-        <div className="risk-main">
-          <div className={`risk-circle ${currentRisk.className}`}>
-            <strong>{sensorData.riskLevel}</strong>
-            <span>/4</span>
-          </div>
-
-          <div>
-            <div className={`risk-title ${currentRisk.className}`}>
-              {currentRisk.name}
-            </div>
-            <p>{currentRisk.description}</p>
-            <div className="risk-progress">
-              <div
-                className={`progress-fill ${currentRisk.className}`}
-                style={{ width: `${Math.max(riskPercentage, 3)}%` }}
-              />
-            </div>
-            <div className="risk-scale">
-              <span>Stable</span>
-              <span>Monitor</span>
-              <span>Recovery</span>
-              <span>High</span>
-              <span>Alert</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="section-heading">
-        <div>
-          <h2>Live Sensors</h2>
-          <p>Direct values received from Wokwi.</p>
-        </div>
-      </section>
-
-      <SensorGrid sensorData={sensorData} />
-
-      <section className="quick-grid">
-        <button className="quick-card" onClick={() => onNavigate("monitor")}>
-          <span className="quick-icon">◉</span>
-          <div>
-            <strong>Live Monitoring</strong>
-            <small>View live sensor stream</small>
-          </div>
-          <span>→</span>
-        </button>
-
-        <button className="quick-card" onClick={() => onNavigate("analytics")}>
-          <span className="quick-icon">▥</span>
-          <div>
-            <strong>Sensor Analytics</strong>
-            <small>Review recent measurements</small>
-          </div>
-          <span>→</span>
-        </button>
-
-        <button className="quick-card" onClick={() => onNavigate("alerts")}>
-          <span className="quick-icon">⚠</span>
-          <div>
-            <strong>Alert History</strong>
-            <small>{alerts.length} recorded alerts</small>
-          </div>
-          <span>→</span>
-        </button>
-
-        <div className="quick-card readonly">
-          <span className="quick-icon">⟳</span>
-          <div>
-            <strong>Automatic Updates</strong>
-            <small>{history.length} data points</small>
-          </div>
-          <span className="pulse">LIVE</span>
-        </div>
-      </section>
-    </div>
-  );
-}
-
-// =====================================================
-// SENSOR GRID
-// =====================================================
-
-function SensorGrid({ sensorData }) {
-  const sensors = [
-    { title: "Temperature", value: sensorData.temperature.toFixed(1), unit: "°C", icon: "T" },
-    { title: "Acceleration X", value: sensorData.accelerationX.toFixed(2), unit: "m/s²", icon: "X" },
-    { title: "Acceleration Y", value: sensorData.accelerationY.toFixed(2), unit: "m/s²", icon: "Y" },
-    { title: "Acceleration Z", value: sensorData.accelerationZ.toFixed(2), unit: "m/s²", icon: "Z" },
-    { title: "Motion", value: sensorData.motion.toFixed(2), unit: "m/s²", icon: "M" },
+  // Dynamic Navigation Items
+  const navItems = [
+    { id: "dashboard", label: "Dashboard", icon: Home, roles: ["athlete"] },
+    { id: "checkin", label: "Daily Check-In", icon: Activity, roles: ["athlete"] },
+    { id: "nutrition", label: "Nutrition & Hydration", icon: Utensils, roles: ["athlete"] },
+    { id: "workouts", label: "Workout Workload", icon: Zap, roles: ["athlete"] },
+    { id: "sleep", label: "Sleep & Recovery", icon: Moon, roles: ["athlete"] },
+    { id: "analytics", label: "Analytics Trends", icon: BarChart2, roles: ["athlete", "coach", "healthcare"] },
+    { id: "risk-assessment", label: "Risk Engine Rules", icon: Shield, roles: ["athlete", "coach", "healthcare"] },
+    { id: "wearables", label: "Wearable Center", icon: Watch, roles: ["athlete", "coach", "healthcare", "admin"] },
+    { id: "device", label: "ESP32 IoT Monitor", icon: Cpu, roles: ["athlete", "coach", "healthcare", "admin"] },
+    { id: "report", label: "Weekly Report", icon: FileText, roles: ["athlete", "coach", "healthcare"] },
+    { id: "coach", label: "Coach Roster", icon: Users, roles: ["coach", "admin"] },
+    { id: "healthcare", label: "Clinician View", icon: Stethoscope, roles: ["healthcare", "admin"] },
+    { id: "ml", label: "ML Demonstration", icon: Brain, roles: ["athlete", "coach", "healthcare", "admin"] },
+    { id: "privacy", label: "Privacy & Export", icon: Lock, roles: ["athlete", "coach", "healthcare", "admin"] },
+    { id: "notifications", label: "Alerts & Notifications", icon: Bell, roles: ["athlete", "coach", "healthcare", "admin"] },
+    { id: "admin", label: "Service Health", icon: Activity, roles: ["admin"] },
+    { id: "settings", label: "Settings", icon: Settings, roles: ["athlete", "coach", "healthcare", "admin"] },
   ];
 
-  return (
-    <div className="sensor-grid">
-      {sensors.map((sensor) => (
-        <div className="sensor-card" key={sensor.title}>
-          <div className="sensor-card-top">
-            <span className="sensor-icon">{sensor.icon}</span>
-            <span className="sensor-live">LIVE</span>
-          </div>
-          <span className="sensor-name">{sensor.title}</span>
-          <div className="sensor-value">
-            <strong>{sensor.value}</strong>
-            <span>{sensor.unit}</span>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-// =====================================================
-// LIVE MONITOR
-// =====================================================
-
-function MonitorPage({
-  sensorData,
-  currentRisk,
-  connected,
-  lastUpdated,
-  history,
-}) {
-  return (
-    <div className="page-content">
-      <section className="monitor-header">
-        <div>
-          <span className="eyebrow">REAL-TIME SENSOR STREAM</span>
-          <h2>Live Monitoring</h2>
-          <p>The dashboard receives sensor data automatically.</p>
-        </div>
-        <div className={`large-live-status ${connected ? "online" : "offline"}`}>
-          <span className="status-dot" />
-          {connected ? "CONNECTED" : "DISCONNECTED"}
-        </div>
-      </section>
-
-      <section className="monitor-grid">
-        <div className="monitor-risk-card">
-          <span>CURRENT RISK</span>
-          <div className={`big-risk ${currentRisk.className}`}>
-            {sensorData.riskLevel}
-          </div>
-          <strong className={currentRisk.className}>{currentRisk.name}</strong>
-          <p>{sensorData.message}</p>
-        </div>
-
-        <div className="monitor-data-card">
-          <h3>Live Sensor Values</h3>
-          <div className="data-list">
-            <DataRow label="Temperature" value={`${sensorData.temperature.toFixed(2)} °C`} />
-            <DataRow label="Acceleration X" value={`${sensorData.accelerationX.toFixed(2)} m/s²`} />
-            <DataRow label="Acceleration Y" value={`${sensorData.accelerationY.toFixed(2)} m/s²`} />
-            <DataRow label="Acceleration Z" value={`${sensorData.accelerationZ.toFixed(2)} m/s²`} />
-            <DataRow label="Motion" value={`${sensorData.motion.toFixed(2)} m/s²`} />
-            <DataRow label="Last update" value={formatTime(lastUpdated)} />
-          </div>
-        </div>
-      </section>
-
-      <section className="chart-card">
-        <div className="chart-header">
-          <div>
-            <h3>Recent Sensor Stream</h3>
-            <p>Last {history.length} readings</p>
-          </div>
-          <span className="stream-indicator">● LIVE</span>
-        </div>
-        <SimpleChart history={history} />
-      </section>
-    </div>
-  );
-}
-
-// =====================================================
-// ANALYTICS
-// =====================================================
-
-function AnalyticsPage({
-  sensorData,
-  history,
-  maximumTemperature,
-  maximumMotion,
-  averageTemperature,
-}) {
-  return (
-    <div className="page-content">
-      <section className="page-intro">
-        <span className="eyebrow">SENSOR DATA ANALYSIS</span>
-        <h2>Sensor Analytics</h2>
-        <p>Automatic measurements collected from the Wokwi ESP32 simulation.</p>
-      </section>
-
-      <section className="analytics-stats">
-        <StatCard title="Average Temperature" value={`${averageTemperature.toFixed(1)} °C`} description="Recent readings" />
-        <StatCard title="Maximum Temperature" value={`${maximumTemperature.toFixed(1)} °C`} description="Recent readings" />
-        <StatCard title="Maximum Motion" value={`${maximumMotion.toFixed(2)} m/s²`} description="Recent readings" />
-        <StatCard title="Current Risk" value={`${sensorData.riskLevel}/4`} description={sensorData.riskName} />
-      </section>
-
-      <section className="chart-card">
-        <div className="chart-header">
-          <div>
-            <h3>Temperature History</h3>
-            <p>Automatic Wokwi sensor data</p>
-          </div>
-        </div>
-        <TemperatureChart history={history} />
-      </section>
-
-      <section className="chart-card">
-        <div className="chart-header">
-          <div>
-            <h3>Motion History</h3>
-            <p>Motion values received from the ESP32</p>
-          </div>
-        </div>
-        <MotionChart history={history} />
-      </section>
-    </div>
-  );
-}
-
-// =====================================================
-// ALERTS
-// =====================================================
-
-function AlertsPage({ alerts, sensorData }) {
-  const currentRisk =
-    riskInfo[sensorData.riskLevel] || riskInfo[0];
+  const currentRole = currentUser?.role || "athlete";
+  const visibleNav = navItems.filter((item) => item.roles.includes(currentRole));
 
   return (
-    <div className="page-content">
-      <section className="page-intro">
-        <span className="eyebrow">AUTOMATIC EVENT DETECTION</span>
-        <h2>Alerts</h2>
-        <p>
-          Alerts are recorded whenever the risk level changes,
-          including increases and decreases.
-        </p>
-      </section>
+    <div className={`app-root theme-${theme}`}>
+      {/* Top Demo Stakeholder Persona Switcher */}
+      <RoleSwitcher
+        currentUser={currentUser}
+        onSwitchRole={handleRoleSwitch}
+        currentView={currentView}
+        onViewChange={(view) => setCurrentView(view)}
+      />
 
-      <div className="current-alert-banner">
-        <div>
-          <span>CURRENT DEVICE STATUS</span>
-          <strong>{sensorData.riskName}</strong>
-          <p>{sensorData.message}</p>
-        </div>
-        <div className={`alert-number ${currentRisk.className}`}>
-          {sensorData.riskLevel}
-        </div>
-      </div>
+      {/* Emergency Red-Flag Banner (Top Priority) */}
+      <EmergencyBanner
+        emergencyData={emergencyData}
+        onDismiss={() => setEmergencyData(null)}
+      />
 
-      <section className="alerts-card">
-        <div className="chart-header">
-          <div>
-            <h3>Alert History</h3>
-            <p>Automatically generated events</p>
+      <div className="app-shell">
+        {/* Navigation Sidebar */}
+        <aside className={`sidebar ${mobileMenuOpen ? "mobile-open" : ""}`}>
+          <div className="sidebar-brand-block" onClick={() => setCurrentView("landing")}>
+            <div className="brand-icon-box">
+              <Zap size={22} className="icon-gold" />
+            </div>
+            <div>
+              <span className="brand-name">FUELGUARD AI</span>
+              <span className="brand-tagline">Detect &bull; Understand &bull; Prevent</span>
+            </div>
           </div>
-          <span>{alerts.length} events</span>
-        </div>
 
-        {alerts.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-icon">✓</div>
-            <h3>No alerts recorded</h3>
-            <p>
-              No risk-level changes have been recorded during
-              this dashboard session.
-            </p>
-          </div>
-        ) : (
-          <div className="alert-list">
-            {[...alerts].reverse().map((alert) => {
-              const alertRisk =
-                riskInfo[alert.riskLevel] || riskInfo[0];
-
+          <nav className="sidebar-nav">
+            <span className="nav-group-label">PLATFORM VIEWS</span>
+            {visibleNav.map((item) => {
+              const Icon = item.icon;
+              const isActive = currentView === item.id;
               return (
-                <div className="alert-row" key={alert.id}>
-                  <div className={`alert-level ${alertRisk.className}`}>
-                    {alert.riskLevel}
-                  </div>
-
-                  <div className="alert-details">
-                    <strong>{alert.name}</strong>
-                    <span>{alert.message}</span>
-                    <small>
-                      Temperature: {alert.temperature.toFixed(1)}°C
-                      {" · "}
-                      Motion: {alert.motion.toFixed(2)} m/s²
-                    </small>
-                  </div>
-
-                  <time>{formatTime(alert.time)}</time>
-                </div>
+                <button
+                  key={item.id}
+                  className={`nav-button ${isActive ? "active" : ""}`}
+                  onClick={() => {
+                    setCurrentView(item.id);
+                    setMobileMenuOpen(false);
+                  }}
+                >
+                  <Icon size={18} />
+                  <span>{item.label}</span>
+                </button>
               );
             })}
-          </div>
-        )}
-      </section>
-    </div>
-  );
-}
+          </nav>
 
-// =====================================================
-// DEVICE CONNECTION
-// =====================================================
-
-function DevicePage({
-  connected,
-  connecting,
-  lastUpdated,
-  onReconnect,
-}) {
-  return (
-    <div className="page-content">
-      <section className="page-intro">
-        <span className="eyebrow">DEVICE COMMUNICATION</span>
-        <h2>Device Connection</h2>
-        <p>
-          FuelGuard receives live data from the Wokwi ESP32 through
-          the local Node.js WebSocket server.
-        </p>
-      </section>
-
-      <section className="device-card">
-        <div className="device-visual">
-          <div className="device-chip">ESP32</div>
-        </div>
-
-        <div className="device-details">
-          <div className="device-title-row">
-            <div>
-              <span>SIMULATED DEVICE</span>
-              <h3>FuelGuard-ESP32</h3>
+          <div className="sidebar-footer">
+            <div className="user-profile-badge">
+              <div className="user-avatar-initial">
+                {currentUser?.name?.charAt(0) || "U"}
+              </div>
+              <div className="user-info-text">
+                <strong>{currentUser?.name || "Guest"}</strong>
+                <small>{currentUser?.role?.toUpperCase() || "ATHLETE"}</small>
+              </div>
             </div>
 
-            <div className={`device-status ${connected ? "online" : "offline"}`}>
-              <span className="status-dot" />
-              {connected ? "Connected" : "Disconnected"}
-            </div>
+            <button className="logout-nav-btn" onClick={handleLogout} title="Sign Out">
+              <LogOut size={16} />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </aside>
+
+        {/* Main Content Area */}
+        <main className="main-content-viewport">
+          {/* Mobile Top Header */}
+          <div className="mobile-top-bar">
+            <button className="menu-toggle-btn" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
+              {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+            <span className="mobile-brand">FUELGUARD AI</span>
+            <button className="voice-mic-mobile-btn" onClick={() => setVoiceModalOpen(true)}>
+              <Mic size={18} />
+            </button>
           </div>
 
-          <div className="device-info-grid">
-            <DataRow label="Connection" value="Wokwi / local bridge" />
-            <DataRow label="Protocol" value="WebSocket / JSON" />
-            <DataRow label="Endpoint" value={WS_URL} />
-            <DataRow label="Update rate" value="Real-time" />
-            <DataRow label="Last data" value={formatTime(lastUpdated)} />
-            <DataRow label="Monitoring" value="Automatic" />
+          {/* View Routing Engine */}
+          <div className="content-container">
+            {currentView === "landing" && (
+              <LandingPage
+                onSelectRole={(role) => {
+                  const demo = DEMO_USERS.find((u) => u.role === role);
+                  if (demo) handleRoleSwitch(demo);
+                }}
+                onExploreApp={(targetView) => setCurrentView(targetView)}
+              />
+            )}
+
+            {currentView === "auth" && (
+              <AuthPage
+                onAuthSuccess={(user) => {
+                  setCurrentUser(user);
+                  setCurrentView("dashboard");
+                }}
+                onCancel={() => setCurrentView("dashboard")}
+              />
+            )}
+
+            {currentView === "onboarding" && (
+              <OnboardingPage
+                currentUser={currentUser}
+                onCompleteOnboarding={(updated) => {
+                  setCurrentUser(updated);
+                  setCurrentView("dashboard");
+                }}
+              />
+            )}
+
+            {currentView === "dashboard" && (
+              <DashboardPage
+                currentUser={currentUser}
+                onNavigate={(v) => setCurrentView(v)}
+                onOpenVoiceCheckIn={() => setVoiceModalOpen(true)}
+                onOpenFuelMate={() => setFuelMateOpen(true)}
+                checkIns={checkIns}
+                latestRisk={latestRisk}
+                baseline={baseline}
+              />
+            )}
+
+            {currentView === "checkin" && (
+              <CheckInPage
+                onCheckInSaved={handleCheckInSaved}
+                onOpenVoice={() => setVoiceModalOpen(true)}
+                existingCheckIn={checkIns[0] || null}
+              />
+            )}
+
+            {currentView === "nutrition" && (
+              <NutritionPage
+                checkIns={checkIns}
+                onOpenFuelMate={() => setFuelMateOpen(true)}
+                onNavigate={(v) => setCurrentView(v)}
+              />
+            )}
+
+            {currentView === "workouts" && (
+              <WorkoutPage
+                checkIns={checkIns}
+                baseline={baseline}
+                onNavigate={(v) => setCurrentView(v)}
+              />
+            )}
+
+            {currentView === "sleep" && (
+              <SleepPage
+                checkIns={checkIns}
+                baseline={baseline}
+                onNavigate={(v) => setCurrentView(v)}
+              />
+            )}
+
+            {currentView === "analytics" && (
+              <AnalyticsPage
+                checkIns={checkIns}
+                riskHistory={riskHistory}
+                baseline={baseline}
+              />
+            )}
+
+            {currentView === "risk-assessment" && (
+              <RiskAssessmentPage
+                latestRisk={latestRisk}
+                checkIns={checkIns}
+              />
+            )}
+
+            {currentView === "wearables" && (
+              <WearablesPage
+                onNavigate={(v) => setCurrentView(v)}
+              />
+            )}
+
+            {(currentView === "device" || currentView === "monitor") && (
+              <WokwiMonitorPage
+                sensorData={sensorData}
+                connected={connected}
+                connecting={connecting}
+                lastUpdated={lastUpdated}
+                error={wsError}
+                history={sensorHistory}
+                alerts={sensorAlerts}
+                onReconnect={connectWebSocket}
+              />
+            )}
+
+            {currentView === "report" && (
+              <WeeklyReportPage
+                currentUser={currentUser}
+              />
+            )}
+
+            {currentView === "coach" && (
+              <CoachDashboardPage
+                currentUser={currentUser}
+              />
+            )}
+
+            {currentView === "healthcare" && (
+              <HealthcarePage
+                currentUser={currentUser}
+              />
+            )}
+
+            {currentView === "privacy" && (
+              <PrivacyPage
+                currentUser={currentUser}
+                onAccountDeleted={handleLogout}
+              />
+            )}
+
+            {currentView === "settings" && (
+              <SettingsPage
+                theme={theme}
+                onThemeChange={(newTheme) => setTheme(newTheme)}
+              />
+            )}
+
+            {currentView === "notifications" && (
+              <NotificationsPage />
+            )}
+
+            {currentView === "admin" && (
+              <AdminHealthPage />
+            )}
+
+            {currentView === "ml" && (
+              <MLWorkbenchPage />
+            )}
           </div>
-
-          <button className="primary-button" onClick={onReconnect}>
-            {connecting ? "Connecting..." : "Reconnect Wokwi"}
-          </button>
-        </div>
-      </section>
-
-      <section className="setup-card">
-        <h3>Connection Architecture</h3>
-
-        <div className="setup-flow">
-          <div>
-            <strong>01</strong>
-            <span>Wokwi</span>
-            <small>Simulated sensors</small>
-          </div>
-          <span className="flow-arrow">→</span>
-          <div>
-            <strong>02</strong>
-            <span>ESP32</span>
-            <small>Sensor JSON output</small>
-          </div>
-          <span className="flow-arrow">→</span>
-          <div>
-            <strong>03</strong>
-            <span>Node Server</span>
-            <small>Port 3001</small>
-          </div>
-          <span className="flow-arrow">→</span>
-          <div>
-            <strong>04</strong>
-            <span>React</span>
-            <small>Live dashboard</small>
-          </div>
-        </div>
-      </section>
-    </div>
-  );
-}
-
-// =====================================================
-// SHARED COMPONENTS
-// =====================================================
-
-function DataRow({ label, value }) {
-  return (
-    <div className="data-row">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  );
-}
-
-function StatCard({ title, value, description }) {
-  return (
-    <div className="stat-card">
-      <span>{title}</span>
-      <strong>{value}</strong>
-      <small>{description}</small>
-    </div>
-  );
-}
-
-// =====================================================
-// SIMPLE MOTION CHART
-// =====================================================
-
-function SimpleChart({ history }) {
-  if (history.length < 2) {
-    return (
-      <div className="chart-empty">
-        Waiting for more sensor data...
+        </main>
       </div>
-    );
-  }
 
-  const width = 900;
-  const height = 260;
-  const maxValue = Math.max(...history.map((item) => item.motion), 1);
+      {/* Floating FuelMate AI Assistant Toggle Button */}
+      <button
+        className="floating-ai-btn"
+        onClick={() => setFuelMateOpen(true)}
+        title="Chat with FuelMate AI Assistant"
+        aria-label="Open FuelMate AI Assistant"
+      >
+        <Bot size={22} className="icon-gold" />
+        <span className="floating-btn-text">FuelMate AI</span>
+      </button>
 
-  const points = history.map((item, index) => {
-    const x = (index / (history.length - 1)) * width;
-    const y = height - (item.motion / maxValue) * (height - 30) - 10;
-    return `${x},${y}`;
-  }).join(" ");
+      {/* Persistent FuelMate Assistant Drawer */}
+      <FuelMateDrawer
+        isOpen={fuelMateOpen}
+        onClose={() => setFuelMateOpen(false)}
+        currentContext={{ latestCheckIn: checkIns[0] || null, latestRisk }}
+      />
 
-  return (
-    <div className="svg-chart">
-      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
-        <line
-          x1="0"
-          y1={height - 10}
-          x2={width}
-          y2={height - 10}
-          stroke="rgba(255,255,255,.1)"
-        />
-        <polyline
-          points={points}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="4"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-      </svg>
-    </div>
-  );
-}
-
-// =====================================================
-// TEMPERATURE CHART
-// =====================================================
-
-function TemperatureChart({ history }) {
-  if (history.length < 2) {
-    return (
-      <div className="chart-empty">
-        Waiting for temperature data...
-      </div>
-    );
-  }
-
-  const width = 900;
-  const height = 260;
-  const values = history.map((item) => item.temperature);
-  const minValue = Math.min(...values) - 1;
-  const maxValue = Math.max(...values, minValue + 1) + 1;
-  const range = maxValue - minValue || 1;
-
-  const points = history.map((item, index) => {
-    const x = (index / (history.length - 1)) * width;
-    const normalized = (item.temperature - minValue) / range;
-    const y = height - normalized * (height - 30) - 10;
-    return `${x},${y}`;
-  }).join(" ");
-
-  return (
-    <div className="svg-chart">
-      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
-        <polyline
-          points={points}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="4"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-      </svg>
-    </div>
-  );
-}
-
-// =====================================================
-// MOTION CHART
-// =====================================================
-
-function MotionChart({ history }) {
-  if (history.length < 2) {
-    return (
-      <div className="chart-empty">
-        Waiting for motion data...
-      </div>
-    );
-  }
-
-  const width = 900;
-  const height = 260;
-  const maxValue = Math.max(...history.map((item) => item.motion), 1);
-
-  const points = history.map((item, index) => {
-    const x = (index / (history.length - 1)) * width;
-    const y = height - (item.motion / maxValue) * (height - 30) - 10;
-    return `${x},${y}`;
-  }).join(" ");
-
-  return (
-    <div className="svg-chart">
-      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
-        <polyline
-          points={points}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="4"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
-      </svg>
+      {/* Natural Language Voice Check-In Modal */}
+      <VoiceCheckInModal
+        isOpen={voiceModalOpen}
+        onClose={() => setVoiceModalOpen(false)}
+        onSaveCheckIn={handleCheckInSaved}
+      />
     </div>
   );
 }

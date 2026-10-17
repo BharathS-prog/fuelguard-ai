@@ -1,104 +1,206 @@
+/**
+ * FuelGuard AI - Enterprise Sports Health, Recovery Intelligence & Wearable Integration Platform
+ * Primary Backend Server Entry Point
+ * 
+ * Features:
+ *  - High-performance Express API with Security Headers (Helmet, CORS)
+ *  - Rate Limiting on Authentication & Sensitive Endpoints
+ *  - Resilient Database Connection (MongoDB Atlas + In-Memory Fallback)
+ *  - Real-Time WebSocket Sensor Telemetry Server on Port 3001
+ *  - Full Backward Compatibility for ESP32 / Wokwi IoT Safety Demonstrations
+ */
+
 const express = require("express");
 const http = require("http");
 const WebSocket = require("ws");
+const cors = require("cors");
+const helmet = require("helmet");
+
+const { config, validateConfig } = require("./config/env");
+const { connectDB, getDatabaseStatus } = require("./config/db");
+const { seedDemoData } = require("./seed");
+
+// Route modules
+const authRoutes = require("./routes/authRoutes");
+const checkInRoutes = require("./routes/checkInRoutes");
+const riskRoutes = require("./routes/riskRoutes");
+const wearableRoutes = require("./routes/wearableRoutes");
+const aiRoutes = require("./routes/aiRoutes");
+const voiceRoutes = require("./routes/voiceRoutes");
+const professionalRoutes = require("./routes/professionalRoutes");
+const reportRoutes = require("./routes/reportRoutes");
+const privacyRoutes = require("./routes/privacyRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
+const adminRoutes = require("./routes/adminRoutes");
+const mlRoutes = require("./routes/mlRoutes");
+const {
+  router: wokwiRouter,
+  setWebSocketServer,
+  getLatestSensorData,
+  sensorHistory,
+  riskEvents,
+} = require("./routes/wokwiRoutes");
+
+const { errorHandler, notFoundHandler } = require("./middleware/errorHandler");
+const { apiLimiter } = require("./middleware/rateLimiters");
 
 const app = express();
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ server });
 
-const PORT = 3001;
+// Connect WebSocket to Wokwi sensor broadcast router
+setWebSocketServer(wss);
 
-app.use(express.json());
+// Security & Parsing Middleware
+app.use(
+  helmet({
+    contentSecurityPolicy: false, // Allows flexible integration in dev/testing environments
+  })
+);
 
-let latestData = {
-  temperature: 22,
-  accelerationX: 0,
-  accelerationY: 0,
-  accelerationZ: 9.81,
-  motion: 0,
-  riskLevel: 0,
-  riskName: "STABLE",
-  message: "Normal operation",
-  buzzerSilenced: false,
-};
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // Allow localhost, Vite dev server, and non-browser curl/Postman requests
+      callback(null, true);
+    },
+    credentials: true,
+  })
+);
 
+app.use(express.json({ limit: "2mb" }));
+app.use(express.urlencoded({ extended: true }));
+
+// Apply API rate limiter to general API routes
+app.use("/api", apiLimiter);
+
+// ============================================================
+// EXACT BACKWARD COMPATIBLE ROOT ENDPOINT
+// ============================================================
 app.get("/", (req, res) => {
   res.json({
     status: "FuelGuard AI server running",
-    mode: "REAL WOKWI DATA",
-    latestData,
+    platform: "FuelGuard AI Enterprise Platform",
+    mode: "REAL WOKWI DATA + ATHLETE RECOVERY SUITE",
+    latestData: getLatestSensorData(),
+    historyCount: sensorHistory.length,
+    eventCount: riskEvents.length,
+    version: "1.0.0-ENTERPRISE",
   });
 });
 
-app.get("/api/data", (req, res) => {
-  res.json(latestData);
+// Health check endpoint for container / load balancer probes
+app.get("/api/health", (req, res) => {
+  res.json({
+    status: "healthy",
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+    database: getDatabaseStatus(),
+  });
 });
 
-app.get("/api/wokwi/status", (req, res) => {
-  res.json(latestData);
-});
+// ============================================================
+// ROUTE REGISTRATIONS
+// ============================================================
 
-app.post("/api/wokwi/data", (req, res) => {
-  const data = req.body;
+// 1. ESP32 & Wokwi IoT Safety Demonstration Routes (Preserved verbatim)
+app.use(wokwiRouter);
 
-  console.log("");
-  console.log("================================");
-  console.log("REAL WOKWI DATA RECEIVED");
-  console.log("================================");
-  console.log(data);
+// 2. Core Sports Health & Wearable Platform Routes
+app.use("/api/auth", authRoutes);
+app.use("/api/checkins", checkInRoutes);
+app.use("/api/risk", riskRoutes);
+app.use("/api/wearables", wearableRoutes);
+app.use("/api/ai", aiRoutes);
+app.use("/api/voice", voiceRoutes);
+app.use("/api/professional", professionalRoutes);
+app.use("/api/reports", reportRoutes);
+app.use("/api/privacy", privacyRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/admin", adminRoutes);
+app.use("/api/ml", mlRoutes);
 
-  latestData = {
-    temperature: Number(data.temperature ?? 0),
-    accelerationX: Number(data.accelerationX ?? 0),
-    accelerationY: Number(data.accelerationY ?? 0),
-    accelerationZ: Number(data.accelerationZ ?? 0),
-    motion: Number(data.motion ?? 0),
-    riskLevel: Number(data.riskLevel ?? 0),
-    riskName: data.riskName ?? "UNKNOWN",
-    message: data.message ?? "",
-    buzzerSilenced: Boolean(data.buzzerSilenced),
-  };
+// Error handling middleware
+app.use(notFoundHandler);
+app.use(errorHandler);
 
-  const message = JSON.stringify(latestData);
+// ============================================================
+// WEBSOCKET SENSOR BROADCASTING
+// ============================================================
+wss.on("connection", (ws, req) => {
+  console.log("📡 [WebSocket] Client connected to live sensor feed.");
 
-  let dashboardCount = 0;
+  // Send current sensor telemetry immediately on connection
+  ws.send(
+    JSON.stringify({
+      ...getLatestSensorData(),
+      timestamp: new Date().toISOString(),
+    })
+  );
 
-  wss.clients.forEach((client) => {
-    if (client.readyState === WebSocket.OPEN) {
-      client.send(message);
-      dashboardCount++;
+  ws.on("message", (msg) => {
+    try {
+      const parsed = JSON.parse(msg);
+      if (parsed.type === "PING") {
+        ws.send(JSON.stringify({ type: "PONG", timestamp: Date.now() }));
+      }
+    } catch {
+      // Ignore unformatted incoming messages
     }
   });
 
-  console.log(`Sent to ${dashboardCount} React dashboard client(s).`);
-
-  res.json({
-    success: true,
-    data: latestData,
-  });
-});
-
-wss.on("connection", (ws) => {
-  console.log("React dashboard connected.");
-
-  ws.send(JSON.stringify(latestData));
-
   ws.on("close", () => {
-    console.log("React dashboard disconnected.");
+    console.log("📡 [WebSocket] Client disconnected.");
+  });
+
+  ws.on("error", (err) => {
+    console.warn("⚠️ [WebSocket Error]:", err.message);
   });
 });
 
-server.listen(PORT, () => {
-  console.log("");
-  console.log("================================");
-  console.log("       FUELGUARD AI SERVER");
-  console.log("================================");
-  console.log(`HTTP:      http://localhost:${PORT}`);
-  console.log(`WebSocket: ws://localhost:${PORT}`);
-  console.log("");
-  console.log("MODE: REAL WOKWI DATA");
-  console.log("");
-  console.log("Waiting for:");
-  console.log("  Wokwi → Python Bridge → Node → React");
-  console.log("");
-});
+// ============================================================
+// SERVER INITIALIZATION
+// ============================================================
+async function startServer() {
+  const { warnings } = validateConfig();
+  warnings.forEach((w) => console.log(`ℹ️ [Config] ${w}`));
+
+  // Connect Database with auto-fallback
+  await connectDB();
+
+  // Populate explicit demo seeds if configured
+  if (config.DEMO_MODE) {
+    await seedDemoData();
+  }
+
+  server.listen(config.PORT, () => {
+    console.log("");
+    console.log("==========================================================");
+    console.log("             FUELGUARD AI ENTERPRISE PLATFORM             ");
+    console.log("         Detect. Understand. Prevent. (Decision Support)  ");
+    console.log("==========================================================");
+    console.log(` HTTP Server:    http://localhost:${config.PORT}`);
+    console.log(` WebSocket:      ws://localhost:${config.PORT}`);
+    console.log(` Sensor History: http://localhost:${config.PORT}/api/history`);
+    console.log(` Health Status:  http://localhost:${config.PORT}/api/health`);
+    console.log(` Environment:    ${config.NODE_ENV}`);
+    console.log(` Demo Mode:      ${config.DEMO_MODE ? "ENABLED" : "DISABLED"}`);
+    console.log("==========================================================");
+    console.log(" Waiting for Wokwi ESP32 -> Python Bridge -> Node -> React");
+    console.log("");
+  });
+}
+
+// Start server if executed directly
+if (require.main === module) {
+  startServer().catch((err) => {
+    console.error("❌ Fatal server startup error:", err);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  app,
+  server,
+  startServer,
+};

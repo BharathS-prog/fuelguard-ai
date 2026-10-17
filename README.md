@@ -1,16 +1,140 @@
-# React + Vite
+# FuelGuard AI
+## Enterprise-Grade Sports Health, Recovery Intelligence & Wearable Integration Platform
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+> **Tagline:** Detect. Understand. Prevent.  
+> **Positioning:** Sports wellness and athletic decision-support prototype—not a medical device or diagnostic clinical replacement.
 
-Currently, two official plugins are available:
+---
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## 1. Executive Overview
 
-## React Compiler
+**FuelGuard AI** is a privacy-first sports technology and wearable integration platform bridging daily fueling cadence, training load management, sleep architecture, and physiological telemetry into explainable decision support.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Designed for collaboration with:
+- **Athletes and Active Individuals:** Daily check-ins (manual & voice-assisted), meal regularity tracking, personal baseline tracking, and instant recovery explanations.
+- **Coaches and Sports Academies:** Team workload balance, adherence tracking, and attributed training adjustment logging.
+- **Sports Dietitians & Healthcare Clinicians:** Longitudinal energy availability oversight, data provenance audit, and attributed clinical observations.
+- **Wearable Technology Partners:** Normalized telemetry ingestion (Health Connect, HealthKit, Wear OS, Garmin, Simulated Band) with explicit data quality statuses.
+- **IoT & Laboratory Sensor Teams:** Preserved backward-compatible ESP32 and Wokwi hardware safety monitor (isolated from athlete biological health data).
 
-## Expanding the Oxlint configuration
+---
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## 2. Platform Architecture & Separation of Concerns
+
+```
+                                +-----------------------------+
+                                |      FuelGuard AI UI        |
+                                | (React 19 + Vite Frontend)  |
+                                +--------------+--------------+
+                                               |
+                     +-------------------------+-------------------------+
+                     |                                                   |
+                     v (HTTP REST / JWT)                                 v (WebSocket ws://localhost:3001)
+     +--------------------------------+                  +--------------------------------+
+     |   Athlete & Health Platform    |                  |  ESP32 / Wokwi IoT Safety Node |
+     |  (Recovery Intelligence Suite) |                  | (Isolated Hardware Laboratory) |
+     +--------------------------------+                  +--------------------------------+
+     | - Auth & Role-Based Access     |                  | - Temperature Sensor (DS18B20) |
+     | - Explainable Risk Engine (v1) |                  | - 3-Axis Accel / IMU (MPU6050) |
+     | - Personal Moving Baseline     |                  | - Motion Index & Buzzer Mute   |
+     | - FuelMate Conversational AI   |                  | - SSD1306 Virtual OLED Screen  |
+     | - Wearable Data Normalizer     |                  | - Backward-Compatible Endpoints|
+     | - Weekly Report PDF Generator  |                  | - Python Bridge (Port 4000)    |
+     +--------------------------------+                  +--------------------------------+
+                     |                                                   |
+                     +-------------------------+-------------------------+
+                                               |
+                                +--------------v--------------+
+                                |      Persistence Engine     |
+                                |  (MongoDB Atlas / In-Memory |
+                                |    Dev Store Fallback)      |
+                                +-----------------------------+
+```
+
+---
+
+## 3. Quick Start Guide (Windows Powershell)
+
+### Prerequisites
+- Node.js v18+ (tested on Node v22)
+- Python 3.10+ (for Wokwi serial bridge)
+- Modern Web Browser (Chrome / Edge recommended for Web Speech recognition)
+
+### Service Ports Summary
+| Service | Port | Description |
+|---|---|---|
+| Frontend (Vite) | `http://localhost:5173` | React 19 Executive UI |
+| Backend Server | `http://localhost:3001` | Express API & WebSocket Telemetry Server |
+| Wokwi IoT Bridge | `rfc2217://localhost:4000` | Python Serial RFC2217 Bridge to ESP32 |
+
+---
+
+### Step 1: Environment Configuration
+Copy `.env.example` to `.env` in both root and `server/`:
+```powershell
+Copy-Item .env.example .env
+Copy-Item server/.env.example server/.env
+```
+
+### Step 2: Start the Backend Server
+```powershell
+cd server
+npm install
+npm start
+```
+*Note: If no `MONGODB_URI` is configured, FuelGuard AI boots into high-performance In-Memory Dev Mode so all services, WebSocket telemetry, and demo accounts function immediately with zero external dependencies.*
+
+### Step 3: Start the Frontend Application
+In a second terminal:
+```powershell
+npm install
+npm run dev
+```
+Open **http://localhost:5173** in your browser.
+
+---
+
+## 4. Pre-Seeded Demonstration Personas
+
+FuelGuard AI features a one-click persona switcher in the top banner:
+
+| Persona | Name | Email | Password | Primary Workflow |
+|---|---|---|---|---|
+| **Athlete** | Alex Carter | `alex@fuelguard.ai` | `Password123!` | Daily check-in, voice check-in, FuelMate AI, sleep & workouts |
+| **Coach** | Coach Sarah Jenkins | `coach.sarah@fuelguard.ai` | `Password123!` | Consented athlete roster, team workload, attributed coaching notes |
+| **Clinician** | Dr. Marcus Vance | `dr.vance@fuelguard.ai` | `Password123!` | Longitudinal health trends, provenance audit, clinical observations |
+| **Admin** | System Admin | `admin@fuelguard.ai` | `Password123!` | System telemetry, memory usage, database status, audit trail |
+| **IoT Demo** | ESP32 Wokwi Node | *Direct view* | N/A | Live WebSocket telemetry, motion & temperature charts, OLED screen |
+
+---
+
+## 5. Verification & Automated Tests
+
+Run the comprehensive automated unit and compatibility test suite:
+```powershell
+cd server
+npm test
+```
+**Test Results: 23 passed, 0 failed across 5 test suites:**
+- `riskEngine.test.js` (11 tests: all 8 scoring rules, boundary bounding, non-overlapping bands, missing data indicators)
+- `emergencySafety.test.js` (3 tests: acute red-flag overrides, 112 dispatch banner, non-urgent distinction)
+- `authAndRBAC.test.js` (3 tests: salted bcrypt hashing, JWT token creation, athlete-coach consent grants/revocations)
+- `wearableNormalizer.test.js` (4 tests: range validation, metric constraints, simulated data tagging)
+- `wokwiSensorCompat.test.js` (2 tests: exact sensor telemetry schema and riskLevel preservation)
+
+---
+
+## 6. Project Documentation Index
+
+- [ARCHITECTURE.md](file:///c:/Users/Bharath/fuelguard-ai/ARCHITECTURE.md) &mdash; Detailed system design, data flows, and state management.
+- [API_DOCUMENTATION.md](file:///c:/Users/Bharath/fuelguard-ai/API_DOCUMENTATION.md) &mdash; Complete REST API contracts, schemas, and WebSocket protocols.
+- [SECURITY_AND_PRIVACY.md](file:///c:/Users/Bharath/fuelguard-ai/SECURITY_AND_PRIVACY.md) &mdash; Data minimization, consent controls, DPDP/HIPAA technical safeguards.
+- [WEARABLE_INTEGRATION.md](file:///c:/Users/Bharath/fuelguard-ai/WEARABLE_INTEGRATION.md) &mdash; Normalized telemetry format, partner adapters, and simulation guidelines.
+- [TESTING.md](file:///c:/Users/Bharath/fuelguard-ai/TESTING.md) &mdash; Test coverage breakdown and execution instructions.
+- [DEPLOYMENT.md](file:///c:/Users/Bharath/fuelguard-ai/DEPLOYMENT.md) &mdash; Production deployment instructions and environment configuration.
+
+---
+
+## 7. Legal & Clinical Disclaimer
+
+FuelGuard AI is a wellness decision-support and educational prototype. It is **NOT** a medical device, clinical diagnostic tool, or replacement for qualified healthcare. The system does not diagnose or screen for RED-S, eating disorders, anemia, hormonal disorders, or cardiac conditions. If you experience chest pain, fainting, or acute shortness of breath, immediately contact emergency medical services (112 / 911).

@@ -1,0 +1,146 @@
+/**
+ * FuelGuard AI - Unified Frontend API Client
+ * Manages JWT authentication headers, API requests, and safe mock fallbacks.
+ */
+
+const API_BASE = "http://localhost:3001/api";
+
+export function getStoredToken() {
+  return localStorage.getItem("fuelguard_token") || "";
+}
+
+export function setStoredToken(token) {
+  if (token) {
+    localStorage.setItem("fuelguard_token", token);
+  } else {
+    localStorage.removeItem("fuelguard_token");
+  }
+}
+
+export function getStoredUser() {
+  try {
+    const raw = localStorage.getItem("fuelguard_user");
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredUser(user) {
+  if (user) {
+    localStorage.setItem("fuelguard_user", JSON.stringify(user));
+  } else {
+    localStorage.removeItem("fuelguard_user");
+  }
+}
+
+export async function apiRequest(endpoint, { method = "GET", body = null, headers = {} } = {}) {
+  const token = getStoredToken();
+  const defaultHeaders = {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...headers,
+  };
+
+  const config = {
+    method,
+    headers: defaultHeaders,
+  };
+
+  if (body && method !== "GET") {
+    config.body = JSON.stringify(body);
+  }
+
+  const response = await fetch(`${API_BASE}${endpoint}`, config);
+
+  if (response.status === 401) {
+    // If unauthorized, token expired
+    setStoredToken(null);
+  }
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(data.error || `Request failed with status ${response.status}`);
+  }
+
+  return data;
+}
+
+export const api = {
+  // Auth
+  login: (email, password) => apiRequest("/auth/login", { method: "POST", body: { email, password } }),
+  register: (payload) => apiRequest("/auth/register", { method: "POST", body: payload }),
+  getMe: () => apiRequest("/auth/me"),
+  saveConsent: (consentGranted, scopes) =>
+    apiRequest("/auth/consent", { method: "POST", body: { consentGranted, scopes } }),
+
+  // Check-ins & Baseline
+  getCheckIns: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return apiRequest(`/checkins${q ? `?${q}` : ""}`);
+  },
+  createCheckIn: (payload) => apiRequest("/checkins", { method: "POST", body: payload }),
+  updateCheckIn: (id, payload) => apiRequest(`/checkins/${id}`, { method: "PUT", body: payload }),
+  deleteCheckIn: (id) => apiRequest(`/checkins/${id}`, { method: "DELETE" }),
+  getBaseline: (days = 7) => apiRequest(`/checkins/baseline?days=${days}`),
+
+  // Risk
+  getLatestRisk: () => apiRequest("/risk/latest"),
+  getRiskHistory: (limit = 14) => apiRequest(`/risk/history?limit=${limit}`),
+  evaluateRiskPreview: (payload) => apiRequest("/risk/evaluate", { method: "POST", body: payload }),
+  getRiskBands: () => apiRequest("/risk/bands"),
+
+  // Wearables
+  getWearableDevices: () => apiRequest("/wearables/devices"),
+  getWearableObservations: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return apiRequest(`/wearables/observations${q ? `?${q}` : ""}`);
+  },
+  triggerSimulation: (days = 7) => apiRequest("/wearables/simulate", { method: "POST", body: { days } }),
+  getWearableProviders: () => apiRequest("/wearables/providers"),
+
+  // AI & Voice
+  chatAI: (message, history = []) => apiRequest("/ai/chat", { method: "POST", body: { message, history } }),
+  parseVoice: (transcript) => apiRequest("/voice/parse", { method: "POST", body: { transcript } }),
+
+  // Professional
+  getProfessionalRoster: () => apiRequest("/professional/roster"),
+  getAthleteSummary: (athleteId) => apiRequest(`/professional/athletes/${athleteId}/summary`),
+  addProfessionalNote: (athleteId, text, noteType) =>
+    apiRequest(`/professional/athletes/${athleteId}/notes`, { method: "POST", body: { text, noteType } }),
+  grantConsent: (professionalEmail, scopes) =>
+    apiRequest("/professional/consent-grant", { method: "POST", body: { professionalEmail, scopes } }),
+  revokeConsent: (relationshipId) =>
+    apiRequest("/professional/consent-revoke", { method: "POST", body: { relationshipId } }),
+
+  // Reports
+  getWeeklyReport: (params = {}) => {
+    const q = new URLSearchParams(params).toString();
+    return apiRequest(`/reports/weekly${q ? `?${q}` : ""}`);
+  },
+
+  // Privacy
+  getExportData: () => apiRequest("/privacy/export"),
+  deleteHealthRecords: () => apiRequest("/privacy/records", { method: "DELETE" }),
+  deleteAccount: () => apiRequest("/privacy/account", { method: "DELETE" }),
+  getAuditLogs: () => apiRequest("/privacy/audit-logs"),
+
+  // Notifications
+  getNotifications: () => apiRequest("/notifications"),
+  markNotificationRead: (id) => apiRequest(`/notifications/${id}/read`, { method: "POST" }),
+
+  // Admin
+  getAdminHealth: () => apiRequest("/admin/health"),
+  getAdminAuditLogs: () => apiRequest("/admin/audit-logs"),
+
+  // ML Demo
+  trainMLModel: () => apiRequest("/ml/train", { method: "POST" }),
+  getMLStatus: () => apiRequest("/ml/status"),
+  predictML: (features) => apiRequest("/ml/predict", { method: "POST", body: features }),
+
+  // Hardware / Wokwi IoT (Standard Endpoints)
+  getSensorHistory: (limit = 100) => apiRequest(`/history?limit=${limit}`),
+  getSensorEvents: (limit = 100) => apiRequest(`/events?limit=${limit}`),
+  getSensorData: () => apiRequest("/data"),
+};

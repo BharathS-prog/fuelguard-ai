@@ -1,0 +1,46 @@
+/**
+ * FuelGuard AI - Validated Environment Configuration
+ * Safe parsing, sensible defaults, and strict validation without printing secret tokens.
+ */
+const path = require("path");
+require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
+
+function getEnv(key, defaultValue = "") {
+  return process.env[key] !== undefined ? process.env[key] : defaultValue;
+}
+
+const config = Object.freeze({
+  PORT: Number.parseInt(getEnv("PORT", "3001"), 10) || 3001,
+  NODE_ENV: getEnv("NODE_ENV", "development"),
+  CORS_ORIGIN: getEnv("CORS_ORIGIN", "http://localhost:5173"),
+  MONGODB_URI: getEnv("MONGODB_URI", ""),
+  JWT_SECRET: getEnv("JWT_SECRET", "fuelguard-ai-dev-secret-key-32-characters-min"),
+  JWT_EXPIRES_IN: getEnv("JWT_EXPIRES_IN", "7d"),
+  BCRYPT_SALT_ROUNDS: Number.parseInt(getEnv("BCRYPT_SALT_ROUNDS", "10"), 10) || 10,
+  GEMINI_API_KEY: getEnv("GEMINI_API_KEY", ""),
+  EMERGENCY_PHONE_DEFAULT: getEnv("EMERGENCY_PHONE_DEFAULT", "112"),
+  WOKWI_SERIAL_PORT: getEnv("WOKWI_SERIAL_PORT", "rfc2217://localhost:4000"),
+  WOKWI_NODE_ENDPOINT: getEnv("WOKWI_NODE_ENDPOINT", "http://localhost:3001/api/wokwi/data"),
+  DEMO_MODE: getEnv("DEMO_MODE", "true").toLowerCase() === "true",
+  isProduction: getEnv("NODE_ENV", "development") === "production",
+});
+
+// Sanity check without leaking secrets
+function validateConfig() {
+  const warnings = [];
+  if (!config.MONGODB_URI) {
+    warnings.push("MONGODB_URI not configured. Running with resilient In-Memory Database Adapter.");
+  }
+  if (!config.GEMINI_API_KEY) {
+    warnings.push("GEMINI_API_KEY not configured. Running FuelMate with Deterministic Sports Science Fallback Engine.");
+  }
+  if (config.isProduction && config.JWT_SECRET.includes("dev-secret")) {
+    warnings.push("SECURITY WARNING: Change JWT_SECRET in production environment!");
+  }
+  return { valid: true, warnings };
+}
+
+module.exports = {
+  config,
+  validateConfig,
+};
