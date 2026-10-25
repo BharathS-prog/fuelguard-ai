@@ -7,6 +7,13 @@ export function WeeklyReportPage({ currentUser }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const [animate, setAnimate] = useState(false);
+  useEffect(() => {
+    if (report && !loading) {
+      setAnimate(true);
+    }
+  }, [report, loading]);
+
   const fetchReport = async () => {
     setLoading(true);
     setError("");
@@ -51,7 +58,7 @@ export function WeeklyReportPage({ currentUser }) {
   }
 
   return (
-    <div className="weekly-report-view-root">
+    <div className={`weekly-report-view-root ${animate ? "fade-in" : ""}`}>
       {/* Action Header (Hidden in Print) */}
       <div className="report-header-toolbar no-print">
         <div>
@@ -112,16 +119,16 @@ export function WeeklyReportPage({ currentUser }) {
               <span>Total Workout Duration:</span>
               <strong>{report.trainingSummary.totalDurationMinutes} minutes</strong>
             </div>
-            <div className="doc-metric-row">
+            <div className="doc-metric-row" title="Aggregate workload across sessions">
               <span>Total Session Workload:</span>
               <strong>{report.trainingSummary.totalWorkloadUnits} Arbitrary Units</strong>
             </div>
-            <div className="doc-metric-row">
+            <div className="doc-metric-row" title="Number of days with training activity">
               <span>Active Training Days:</span>
               <strong>{report.trainingSummary.activeWorkoutDays} of 7 days</strong>
             </div>
             {report.baselineComparison?.durationVsBaselinePercent !== undefined && (
-              <div className="doc-metric-row">
+              <div className="doc-metric-row" title="How this week differs from baseline duration">
                 <span>Duration vs. 7-Day Baseline:</span>
                 <strong>
                   {report.baselineComparison.durationVsBaselinePercent >= 0 ? "+" : ""}

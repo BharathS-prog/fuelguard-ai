@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { Cpu, Wifi, WifiOff, AlertTriangle, RefreshCw, Bell, Shield, VolumeX, Activity } from "lucide-react";
 
 export function WokwiMonitorPage({
@@ -22,6 +22,12 @@ export function WokwiMonitorPage({
   const currentRisk = riskLevels[sensorData.riskLevel] || riskLevels[0];
 
   // Pure SVG real-time motion chart
+  // Trigger fade-in animation after component mounts
+  const [animate, setAnimate] = useState(false);
+  useEffect(() => {
+    setAnimate(true);
+  }, []);
+
   const renderMotionChart = () => {
     if (history.length < 2) {
       return (
@@ -87,7 +93,7 @@ export function WokwiMonitorPage({
   };
 
   return (
-    <div className="wokwi-monitor-view-root">
+    <div className={`wokwi-monitor-view-root ${animate ? "fade-in" : ""}`}>
       {/* Strict Domain Separation Banner */}
       <div className="iot-domain-notice-banner">
         <Cpu size={18} className="icon-pink" />
@@ -107,12 +113,12 @@ export function WokwiMonitorPage({
         </div>
 
         <div className="connection-status-pill-group">
-          <div className={`status-pill ${connected ? "active" : "danger"}`}>
+          <div className={`status-pill ${connected ? "active" : "danger"}`} title={connected ? "Live WebSocket stream" : "Offline / Disconnected"}>
             {connected ? <Wifi size={14} /> : <WifiOff size={14} />}
             <span>{connected ? "LIVE WEBSOCKET STREAM" : "OFFLINE / DISCONNECTED"}</span>
           </div>
 
-          <button className="secondary-button small-btn" onClick={onReconnect} disabled={connecting}>
+          <button className="secondary-button small-btn" onClick={onReconnect} disabled={connecting} title={connecting ? "Connecting..." : "Reconnect to sensor stream"}>
             <RefreshCw size={14} className={connecting ? "spin" : ""} />
             {connecting ? "Connecting..." : "Reconnect"}
           </button>
@@ -129,7 +135,7 @@ export function WokwiMonitorPage({
       {/* Sensor Hero Status Cards */}
       <div className="wokwi-metrics-grid">
         {/* Hardware Risk Level Card */}
-        <div className={`dash-card risk-state-card ${currentRisk.class}`}>
+        <div className={`dash-card risk-state-card ${currentRisk.class}`} title={currentRisk.desc}>
           <span className="card-badge">HARDWARE SAFETY STATE</span>
           <div className="risk-level-number-row">
             <h1 style={{ color: currentRisk.color }}>{currentRisk.name}</h1>

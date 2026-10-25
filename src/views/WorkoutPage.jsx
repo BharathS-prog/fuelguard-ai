@@ -1,6 +1,8 @@
 import React from "react";
 import { Activity, Flame, TrendingUp, AlertTriangle, Clock, Zap } from "lucide-react";
 
+
+
 export function WorkoutPage({ checkIns = [], baseline = null, onNavigate }) {
   const latest = checkIns[0] || {};
   const duration = latest.workoutDuration || 0;
@@ -48,7 +50,8 @@ export function WorkoutPage({ checkIns = [], baseline = null, onNavigate }) {
           <div className="session-intensity-bar-wrap">
             <div
               className={`session-intensity-fill ${intensity >= 8 ? "danger" : intensity >= 6 ? "warning" : "good"}`}
-              style={{ width: `${(intensity / 10) * 100}%` }}
+              style={{ width: `${(intensity / 10) * 100}%`, transition: "width 0.6s ease" }}
+              title={`Intensity ${intensity} / 10`}
             />
           </div>
 
@@ -65,7 +68,7 @@ export function WorkoutPage({ checkIns = [], baseline = null, onNavigate }) {
         <div className="dash-card">
           <div className="card-header-row">
             <span className="card-badge">BASELINE SURGE CHECK</span>
-            <span className={`status-pill ${isSurge ? "danger" : "active"}`}>
+            <span className={`status-pill ${isSurge ? "danger pulse" : "active"}`}>
               {isSurge ? `+${surgePct}% SURGE` : "BALANCED LOAD"}
             </span>
           </div>
@@ -80,6 +83,23 @@ export function WorkoutPage({ checkIns = [], baseline = null, onNavigate }) {
               <small>7-Day Baseline Avg</small>
               <strong>{baselineDuration} mins</strong>
             </div>
+          </div>
+          {/* Recent Duration Sparkline */}
+          <div className="sparkline-wrapper">
+            <svg viewBox="0 0 200 40" className="inline-sparkline" preserveAspectRatio="none">
+              <polyline
+                fill="none"
+                stroke="#4caf50"
+                strokeWidth="2.5"
+                points={checkIns.slice(0, 7).map((c, i) => {
+                  const vals = checkIns.slice(0, 7).map(v => v.workoutDuration || 0);
+                  const max = Math.max(...vals, 1);
+                  const x = (i / Math.max(vals.length - 1, 1)) * 200;
+                  const y = 40 - ((c.workoutDuration || 0) / max) * 36 - 2;
+                  return `${x},${y}`;
+                }).join(" ")}
+              />
+            </svg>
           </div>
 
           <div className="fueling-guidance-box">

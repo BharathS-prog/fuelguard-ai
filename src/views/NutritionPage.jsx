@@ -1,11 +1,12 @@
 import React from "react";
-import { Utensils, Droplets, CheckCircle, AlertCircle, Info, Sparkles } from "lucide-react";
+import { Utensils, Droplets, CheckCircle, AlertCircle, Info, Sparkles, BarChart2 } from "lucide-react";
 
 export function NutritionPage({ checkIns = [], onOpenFuelMate, onNavigate }) {
   const latest = checkIns[0] || {};
   const skippedCount = latest.skippedMeals?.length || 0;
   const postFueling = latest.postWorkoutFueling;
   const hydration = latest.hydrationLiters || 2.5;
+  const { carbs = 0, protein = 0, fats = 0 } = latest;
 
   return (
     <div className="nutrition-view-root">
@@ -93,7 +94,8 @@ export function NutritionPage({ checkIns = [], onOpenFuelMate, onNavigate }) {
           <div className="hydration-progress-bar-wrap">
             <div
               className="hydration-progress-fill"
-              style={{ width: `${Math.min(100, (hydration / 3.0) * 100)}%` }}
+              style={{ width: `${Math.min(100, (hydration / 3.0) * 100)}%`, transition: "width 0.5s ease" }}
+              title={`${Math.round((hydration / 3.0) * 100)}% of target`}
             />
           </div>
 
@@ -110,7 +112,39 @@ export function NutritionPage({ checkIns = [], onOpenFuelMate, onNavigate }) {
             </p>
           </div>
         </div>
-      </div>
+                  {/* Macro Nutrient Breakdown Card */}
+            <div className="dash-card macro-card">
+              <div className="card-header-row">
+                <span className="card-badge">MACRO NUTRIENTS</span>
+              </div>
+              <div className="macro-breakdown-grid">
+                <div className="macro-item">
+                  <BarChart2 size={24} className={carbs > 0 ? "icon-green" : "icon-gray"} />
+                  <div className="macro-info">
+                    <span className="macro-label">Carbs</span>
+                    <strong>{carbs} g</strong>
+                  </div>
+                </div>
+                <div className="macro-item">
+                  <BarChart2 size={24} className={protein > 0 ? "icon-green" : "icon-gray"} />
+                  <div className="macro-info">
+                    <span className="macro-label">Protein</span>
+                    <strong>{protein} g</strong>
+                  </div>
+                </div>
+                <div className="macro-item">
+                  <BarChart2 size={24} className={fats > 0 ? "icon-green" : "icon-gray"} />
+                  <div className="macro-info">
+                    <span className="macro-label">Fats</span>
+                    <strong>{fats} g</strong>
+                  </div>
+                </div>
+              </div>
+              <div className="macro-guidance-box">
+                <strong>Typical Targets:</strong> 3–5 g/kg carbs, 1.6–2.2 g/kg protein, 0.8–1 g/kg fats.
+              </div>
+            </div>
+            </div>
 
       {/* Historical Logging Table */}
       <div className="dash-card history-table-card">

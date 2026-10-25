@@ -1,6 +1,7 @@
 import React from "react";
 import { Moon, Bed, BatteryCharging, AlertCircle, TrendingDown, CheckCircle2 } from "lucide-react";
 
+
 export function SleepPage({ checkIns = [], baseline = null, onNavigate }) {
   const latest = checkIns[0] || {};
   const sleepHours = latest.sleepHours || 7.0;
@@ -31,7 +32,7 @@ export function SleepPage({ checkIns = [], baseline = null, onNavigate }) {
         <div className="dash-card">
           <div className="card-header-row">
             <span className="card-badge">SLEEP DURATION</span>
-            <span className={`status-pill ${isSleepDeficit ? "danger" : "active"}`}>
+            <span className={`status-pill ${isSleepDeficit ? "danger pulse" : "active"}`}>
               {isSleepDeficit ? "SUB-6H DEFICIT" : "RESTORATIVE WINDOW"}
             </span>
           </div>
@@ -57,7 +58,7 @@ export function SleepPage({ checkIns = [], baseline = null, onNavigate }) {
         <div className="dash-card">
           <div className="card-header-row">
             <span className="card-badge">SUBJECTIVE FATIGUE</span>
-            <span className={`status-pill ${isHighFatigue ? "danger" : "active"}`}>
+            <span className={`status-pill ${isHighFatigue ? "danger pulse" : "active"}`}>
               {fatigue} / 10
             </span>
           </div>
@@ -87,7 +88,7 @@ export function SleepPage({ checkIns = [], baseline = null, onNavigate }) {
         <div className="dash-card">
           <div className="card-header-row">
             <span className="card-badge">MUSCLE SORENESS</span>
-            <span className={`status-pill ${isHighSoreness ? "danger" : "active"}`}>
+            <span className={`status-pill ${isHighSoreness ? "danger pulse" : "active"}`}>
               {soreness} / 10
             </span>
           </div>
@@ -159,6 +160,23 @@ export function SleepPage({ checkIns = [], baseline = null, onNavigate }) {
           </table>
         </div>
       </div>
+{/* Recent Sleep Hours Sparkline */}
+<div className="sparkline-wrapper">
+  <svg viewBox="0 0 200 40" className="inline-sparkline" preserveAspectRatio="none">
+    <polyline
+      fill="none"
+      stroke="#4caf50"
+      strokeWidth="2.5"
+      points={checkIns.slice(0, 7).map((c, i) => {
+        const vals = checkIns.slice(0, 7).map(v => v.sleepHours || 0);
+        const max = Math.max(...vals, 1);
+        const x = (i / Math.max(vals.length - 1, 1)) * 200;
+        const y = 40 - ((c.sleepHours || 0) / max) * 36 - 2;
+        return `${x},${y}`;
+      }).join(" ")}
+    />
+  </svg>
+</div>
     </div>
   );
 }
