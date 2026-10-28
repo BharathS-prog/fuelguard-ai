@@ -226,4 +226,69 @@ router.post("/consent-revoke", authenticateToken, requireRole(["athlete"]), asyn
   }
 });
 
+// POST /api/professional/broadcast - Dispatch a team-wide coaching or nutrition guidance announcement
+router.post(
+  "/broadcast",
+  authenticateToken,
+  requireRole(["coach", "healthcare", "admin"]),
+  async (req, res, next) => {
+    try {
+      const { message, noteType = "training_adjustment" } = req.body;
+      if (!message || !message.trim()) {
+        return res.status(400).json({ success: false, error: "Broadcast message is required." });
+      }
+
+      const relationships = await Storage.getRelationshipsForProfessional(req.user.id);
+      const activeRoster = relationships.filter((r) => r.status === "active");
+
+      if (activeRoster.length === 0) {
+        return res.status(400).json({
+          success: false,
+          error: "No active consented athletes found in your roster to broadcast to.",
+        });
+      }
+
+      let count = 0;
+      for (const rel of activeRoster) {
+        await Storage.createProfessionalNote({
+          athleteId: rel.athleteId,
+          authorId: req.user.id,
+          authorName: req.user.name,
+          authorRole: req.user.role,
+          noteType,
+          text: `[SQUAD BROADCAST] ${message.trim()}`,
+          acknowledgedByAthlete: false,
+        });
+
+        await Storage.createNotification({
+          userId: rel.athleteId,
+          type: "insight",
+          severity: "info",
+          title: `Squad Announcement from ${req.user.name} (${req.user.role === "coach" ? "Coach" : "Clinician"})`,
+          message: message.trim().slice(0, 120),
+          link: "/dashboard",
+        });
+
+        count++;
+      }
+
+      await Storage.recordAuditLog({
+        userId: req.user.id,
+        action: "PROFESSIONAL_SQUAD_BROADCAST",
+        resourceType: "NOTE",
+        details: { count, noteType },
+        ip: req.ip,
+      });
+
+      res.json({
+        success: true,
+        message: `Successfully broadcast guidance to ${count} consented athlete(s).`,
+        recipientsCount: count,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 module.exports = router;

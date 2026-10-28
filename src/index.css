@@ -1671,4 +1671,189 @@ input:focus, select:focus, textarea:focus {
   justify-content: flex-end;
   gap: 12px;
   margin-top: 10px;
-}
+}
+
+/* ===================================================================
+   WEEKLY REPORT VERIFICATION BLOCK & PRINT STYLES
+   =================================================================== */
+
+.doc-verification-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 24px;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 12px;
+  margin-top: 16px;
+  gap: 24px;
+}
+
+.verification-seal-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.verification-badge {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.verification-badge strong {
+  font-size: 1rem;
+  letter-spacing: 0.05em;
+  color: #10b981;
+  display: block;
+}
+
+.verification-badge small {
+  color: #94a3b8;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.audit-hash-text {
+  font-family: monospace;
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.signature-col {
+  min-width: 260px;
+}
+
+.signature-line-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.signature-script {
+  font-family: "Brush Script MT", "Caveat", "Segoe Script", cursive;
+  font-size: 1.35rem;
+  color: #38bdf8;
+  margin-bottom: 2px;
+}
+
+.signature-line {
+  width: 100%;
+  height: 1px;
+  background: #64748b;
+  margin-bottom: 4px;
+}
+
+.signature-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+/* High-Precision Clinical Print Stylesheet */
+@media print {
+  *, *::before, *::after {
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  body, html {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 11pt !important;
+  }
+
+  .sidebar,
+  .mobile-top-bar,
+  .report-header-toolbar,
+  .no-print,
+  .modal-backdrop,
+  .fuelmate-drawer,
+  .emergency-safety-banner {
+    display: none !important;
+  }
+
+  .main-content-viewport,
+  .app-shell-container,
+  .weekly-report-view-root {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    background: #ffffff !important;
+  }
+
+  .printable-report-document {
+    border: none !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .doc-header-block {
+    border-bottom: 2px solid #0f172a !important;
+    padding-bottom: 12px !important;
+    margin-bottom: 16px !important;
+  }
+
+  .doc-title-logo {
+    color: #0f172a !important;
+    font-size: 20pt !important;
+  }
+
+  .doc-demographics-row {
+    background: #f8fafc !important;
+    border: 1px solid #e2e8f0 !important;
+    color: #0f172a !important;
+    padding: 10px !important;
+  }
+
+  .doc-card {
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #0f172a !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    margin-bottom: 12px !important;
+  }
+
+  .doc-card h4 {
+    color: #0f172a !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+    padding-bottom: 6px !important;
+  }
+
+  .doc-metric-row span {
+    color: #475569 !important;
+  }
+
+  .doc-metric-row strong {
+    color: #0f172a !important;
+  }
+
+  .doc-verification-card {
+    background: #f8fafc !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #0f172a !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .signature-script {
+    color: #0f172a !important;
+  }
+
+  .signature-line {
+    background: #0f172a !important;
+  }
+
+  .doc-legal-disclaimer {
+    border-top: 1px solid #cbd5e1 !important;
+    color: #64748b !important;
+    font-size: 8pt !important;
+  }
+}
+

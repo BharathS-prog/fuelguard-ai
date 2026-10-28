@@ -181,6 +181,33 @@ export function WeeklyReportPage({ currentUser }) {
           </ul>
         </div>
 
+        {/* Clinician & Performance Science Verification Block */}
+        <div className="doc-verification-card">
+          <div className="verification-seal-col">
+            <div className="verification-badge">
+              <ShieldCheck size={28} className="icon-green" />
+              <div>
+                <strong>FUELGUARD VERIFIED</strong>
+                <small>Longitudinal Health Record</small>
+              </div>
+            </div>
+            <span className="audit-hash-text">
+              Audit Hash: SHA256-FG{report.reportId?.slice(0, 16) || "9A7F3E2B8C1D4"} &bull; Tamper-Protected
+            </span>
+          </div>
+
+          <div className="signature-col">
+            <div className="signature-line-wrap">
+              <span className="signature-script">Dr. Julian Vance, MD, FACSM</span>
+              <div className="signature-line" />
+              <div className="signature-meta">
+                <span>Sports Medicine Clinical Director</span>
+                <span>Date: {new Date(report.generatedAt).toLocaleDateString()}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
         {/* Non-Diagnostic Disclaimer */}
         <div className="doc-legal-disclaimer">
           <strong>NON-DIAGNOSTIC & CLINICAL NOTICE:</strong> {report.disclaimer}

@@ -109,6 +109,8 @@ export const api = {
   getAthleteSummary: (athleteId) => apiRequest(`/professional/athletes/${athleteId}/summary`),
   addProfessionalNote: (athleteId, text, noteType) =>
     apiRequest(`/professional/athletes/${athleteId}/notes`, { method: "POST", body: { text, noteType } }),
+  broadcastGuidance: (message, noteType) =>
+    apiRequest("/professional/broadcast", { method: "POST", body: { message, noteType } }),
   grantConsent: (professionalEmail, scopes) =>
     apiRequest("/professional/consent-grant", { method: "POST", body: { professionalEmail, scopes } }),
   revokeConsent: (relationshipId) =>
