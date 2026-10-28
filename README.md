@@ -115,12 +115,23 @@ Run the comprehensive automated unit and compatibility test suite:
 cd server
 npm test
 ```
-**Test Results: 23 passed, 0 failed across 5 test suites:**
+**Test Results: 28 passed, 0 failed across 6 test suites:**
 - `riskEngine.test.js` (11 tests: all 8 scoring rules, boundary bounding, non-overlapping bands, missing data indicators)
 - `emergencySafety.test.js` (3 tests: acute red-flag overrides, 112 dispatch banner, non-urgent distinction)
 - `authAndRBAC.test.js` (3 tests: salted bcrypt hashing, JWT token creation, athlete-coach consent grants/revocations)
 - `wearableNormalizer.test.js` (4 tests: range validation, metric constraints, simulated data tagging)
 - `wokwiSensorCompat.test.js` (2 tests: exact sensor telemetry schema and riskLevel preservation)
+- `voiceParser.test.js` (4 tests: natural language extraction, hydration in glasses/liters, RPE, illness/injury flags, Tanglish phrasing)
+
+### ESP32 / Wokwi Serial Telemetry Bridge
+Run the Python serial bridge to relay real-time telemetry from Wokwi or hardware:
+```powershell
+# With live Wokwi simulation running in diagram.json (RFC2217 port 4000):
+python wokwi/serial_bridge.py
+
+# Standalone simulation mode (no hardware or Wokwi tab required):
+python wokwi/serial_bridge.py --simulate
+```
 
 ---
 
