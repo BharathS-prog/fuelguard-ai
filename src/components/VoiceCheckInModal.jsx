@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Mic, MicOff, Volume2, CheckCircle2, AlertCircle, RefreshCw, X, Sparkles } from "lucide-react";
+import { Mic, MicOff, Volume2, CheckCircle2, AlertCircle, RefreshCw, X, Sparkles, Moon, Activity, Flame, Droplets, AlertTriangle } from "lucide-react";
 import { api } from "../api/client";
 
 export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
@@ -8,26 +8,23 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
   const [parsing, setParsing] = useState(false);
   const [parsedData, setParsedData] = useState(null);
   const [editableFields, setEditableFields] = useState({});
-  const [browserSupport, setBrowserSupport] = useState(true);
   const [statusMessage, setStatusMessage] = useState("");
   const [isSpeaking, setIsSpeaking] = useState(false);
 
   const recognitionRef = useRef(null);
 
-  // Check Web Speech API support
-  useEffect(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setBrowserSupport(false);
-      setStatusMessage("Speech Recognition is not natively supported in this browser. You can type spoken phrases manually.");
-    }
-  }, []);
+  const samplePhrases = [
+    "I slept 5 hours, skipped breakfast, trained football for 90 minutes, and my fatigue is 8",
+    "7 hours sleep, trained running for 45 mins, effort 8, drank 4 glasses of water, recovery shake after",
+    "Feeling sick with fever, no workout today, slept 9 hours",
+    "Kalai saapidala, thookam 6 hours, bayangara fatigue",
+  ];
 
-  // Initialize Speech Recognition instance
+  // Initialize Speech Recognition
   const startListening = () => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      setStatusMessage("Web Speech API unavailable. Please type your check-in phrase.");
+      setStatusMessage("Speech Recognition API unavailable in this browser. You can click a sample phrase or type manually.");
       return;
     }
 
@@ -39,11 +36,11 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
       const recognition = new SpeechRecognition();
       recognition.continuous = false;
       recognition.interimResults = true;
-      recognition.lang = "en-US"; // Note: en-US, en-IN supported; Tanglish handled via phonetics & keyword parser
+      recognition.lang = "en-US";
 
       recognition.onstart = () => {
         setIsListening(true);
-        setStatusMessage("Listening... Speak your check-in (e.g., 'I slept 5 hours, skipped breakfast, trained football for 90 mins, fatigue 8').");
+        setStatusMessage("Listening... Speak your check-in naturally.");
       };
 
       recognition.onresult = (event) => {
@@ -56,7 +53,7 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
 
       recognition.onerror = (event) => {
         setIsListening(false);
-        setStatusMessage(`Microphone error: ${event.error}. You can also type your check-in text manually below.`);
+        setStatusMessage(`Microphone note: ${event.error}. You can also type or click sample phrases.`);
       };
 
       recognition.onend = () => {
@@ -68,7 +65,7 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
 
       recognitionRef.current = recognition;
       recognition.start();
-    } catch (err) {
+    } catch {
       setIsListening(false);
       setStatusMessage("Could not access microphone. Please ensure microphone permissions are granted.");
     }
@@ -95,24 +92,29 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
       const res = await api.parseVoice(text);
       if (res.success && res.result) {
         setParsedData(res.result);
+        const ext = res.result.extracted || {};
         setEditableFields({
-          sleepHours: res.result.extracted.sleepHours !== undefined ? res.result.extracted.sleepHours : 7.5,
-          activityType: res.result.extracted.activityType || "Training",
-          workoutDuration: res.result.extracted.workoutDuration !== undefined ? res.result.extracted.workoutDuration : 60,
-          perceivedIntensity: 6,
-          fatigue: res.result.extracted.fatigue !== undefined ? res.result.extracted.fatigue : 3,
-          soreness: res.result.extracted.soreness !== undefined ? res.result.extracted.soreness : 3,
-          skippedMeals: res.result.extracted.skippedMeals || [],
-          postWorkoutFueling: res.result.extracted.postWorkoutFueling !== undefined ? res.result.extracted.postWorkoutFueling : true,
-          hydrationLiters: res.result.extracted.hydrationLiters || 2.5,
+          sleepHours: ext.sleepHours !== undefined ? ext.sleepHours : 7.5,
+          activityType: ext.activityType || "Training",
+          workoutDuration: ext.workoutDuration !== undefined ? ext.workoutDuration : 60,
+          perceivedIntensity: ext.perceivedIntensity !== undefined ? ext.perceivedIntensity : 6,
+          fatigue: ext.fatigue !== undefined ? ext.fatigue : 3,
+          soreness: ext.soreness !== undefined ? ext.soreness : 3,
+          skippedMeals: ext.skippedMeals || [],
+          postWorkoutFueling: ext.postWorkoutFueling !== undefined ? ext.postWorkoutFueling : true,
+          hydrationLiters: ext.hydrationLiters !== undefined ? ext.hydrationLiters : 2.5,
+          hasIllnessOrInjury: ext.hasIllnessOrInjury || false,
+          illnessDetails: ext.illnessDetails || "",
+          injuryDetails: ext.injuryDetails || "",
         });
-        setStatusMessage("Extraction complete! Please review the extracted parameters before saving.");
+        setStatusMessage("Extraction complete! Review and adjust parameters before confirming.");
 
-        // Text-to-speech audio feedback if supported
-        speakSummary(res.result.spokenSummary);
+        if (res.result.spokenSummary) {
+          speakSummary(res.result.spokenSummary);
+        }
       }
     } catch (err) {
-      setStatusMessage(`Parsing error: ${err.message}`);
+      setStatusMessage(`Parsing note: ${err.message}`);
     } finally {
       setParsing(false);
     }
@@ -169,21 +171,63 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
         </div>
 
         <div className="voice-modal-body">
+          {/* Audio Visualizer & Mic Button */}
           <div className="voice-record-stage">
             <button
               className={`mic-pulsing-btn ${isListening ? "listening" : ""}`}
               onClick={isListening ? stopListening : startListening}
               title={isListening ? "Stop Recording" : "Start Voice Input"}
+              type="button"
             >
               {isListening ? <MicOff size={32} /> : <Mic size={32} />}
             </button>
+
+            {/* Equalizer Frequency Bars */}
+            <div className="audio-visualizer-container" title={isListening ? "Recording audio stream" : "Microphone idle"}>
+              {[12, 24, 38, 18, 30, 42, 26, 34, 20, 16, 28, 14].map((h, i) => (
+                <div
+                  key={i}
+                  className={`audio-bar ${isListening ? "active" : ""}`}
+                  style={{
+                    height: isListening ? `${h}px` : "6px",
+                    animationDelay: `${(i % 5) * 0.15}s`,
+                  }}
+                />
+              ))}
+            </div>
+
             <span className="mic-status-label">
-              {isListening ? "Listening... Click to finish" : "Click microphone to speak your daily check-in"}
+              {isListening ? "Listening... Speak your recovery metrics (Click to stop)" : "Click the microphone or choose a sample phrase below"}
             </span>
           </div>
 
+          {/* Quick Click Sample Phrases */}
+          <div className="quick-phrases-wrap">
+            <span style={{ fontSize: "0.8rem", color: "var(--text-secondary, #94a3b8)", fontWeight: 600 }}>
+              Quick Spoken Phrases:
+            </span>
+            <div className="quick-phrase-chips">
+              {samplePhrases.map((phrase, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  className="phrase-chip"
+                  onClick={() => {
+                    setTranscript(phrase);
+                    handleParseTranscript(phrase);
+                  }}
+                >
+                  "{phrase.slice(0, 40)}..."
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Transcript Box */}
           <div className="transcript-box-wrap">
-            <label htmlFor="transcript-input">Voice Transcript (Spoken or Typed):</label>
+            <label htmlFor="transcript-input" style={{ fontSize: "0.85rem", color: "var(--text-secondary, #94a3b8)", marginBottom: "4px", display: "block" }}>
+              Voice Transcript (Spoken or Typed):
+            </label>
             <textarea
               id="transcript-input"
               className="transcript-textarea"
@@ -192,9 +236,10 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
               onChange={(e) => setTranscript(e.target.value)}
               placeholder="e.g. 'I slept 5 hours, skipped breakfast, trained football for 90 minutes, and my fatigue is 8'"
             />
-            <div className="transcript-actions">
+            <div className="transcript-actions" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px" }}>
               <button
-                className="secondary-btn parse-btn"
+                type="button"
+                className="secondary-button small-btn"
                 onClick={() => handleParseTranscript(transcript)}
                 disabled={parsing || !transcript.trim()}
               >
@@ -203,18 +248,19 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
               </button>
               {parsedData?.spokenSummary && (
                 <button
-                  className="icon-btn-text"
+                  type="button"
+                  className="secondary-button small-btn"
                   onClick={() => speakSummary(parsedData.spokenSummary)}
-                  title="Play spoken audio summary"
+                  title="Play audio feedback"
                 >
-                  <Volume2 size={16} className={isSpeaking ? "icon-gold pulse" : ""} />
-                  Listen Summary
+                  <Volume2 size={14} className={isSpeaking ? "pulse icon-gold" : ""} />
+                  {isSpeaking ? "Speaking..." : "Listen Summary"}
                 </button>
               )}
             </div>
           </div>
 
-          {statusMessage && <div className="status-callout">{statusMessage}</div>}
+          {statusMessage && <div className="status-callout" style={{ padding: "8px 12px", background: "rgba(16, 185, 129, 0.1)", borderRadius: "8px", fontSize: "0.85rem", color: "#10b981", border: "1px solid rgba(16, 185, 129, 0.2)" }}>{statusMessage}</div>}
 
           {/* Structured Confirmation Review Screen */}
           {parsedData && (
@@ -224,11 +270,45 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
                 <h4>Review Extracted Parameters Before Saving</h4>
               </div>
 
+              {/* Extracted Entity Tag Badges */}
+              <div className="entity-chips-row">
+                {editableFields.sleepHours && (
+                  <span className="entity-chip sleep">
+                    <Moon size={12} /> Sleep: {editableFields.sleepHours} hrs
+                  </span>
+                )}
+                {editableFields.activityType && (
+                  <span className="entity-chip activity">
+                    <Activity size={12} /> {editableFields.activityType} ({editableFields.workoutDuration || 60}m)
+                  </span>
+                )}
+                {editableFields.perceivedIntensity && (
+                  <span className="entity-chip fatigue">
+                    <Flame size={12} /> Intensity: {editableFields.perceivedIntensity}/10
+                  </span>
+                )}
+                {editableFields.hydrationLiters && (
+                  <span className="entity-chip hydration">
+                    <Droplets size={12} /> Hydration: {editableFields.hydrationLiters}L
+                  </span>
+                )}
+                {editableFields.skippedMeals?.length > 0 && (
+                  <span className="entity-chip meals">
+                    Skipped: {editableFields.skippedMeals.join(", ")}
+                  </span>
+                )}
+                {editableFields.hasIllnessOrInjury && (
+                  <span className="entity-chip illness">
+                    <AlertTriangle size={12} /> Reported Sickness / Injury
+                  </span>
+                )}
+              </div>
+
               {parsedData.ambiguous && parsedData.ambiguous.length > 0 && (
-                <div className="ambiguity-warning">
+                <div className="ambiguity-warning" style={{ background: "rgba(245, 158, 11, 0.15)", border: "1px solid #f59e0b", padding: "8px 12px", borderRadius: "8px", color: "#fde68a", fontSize: "0.85rem", display: "flex", gap: "8px", alignItems: "center" }}>
                   <AlertCircle size={16} />
                   <span>
-                    Ambiguous value detected for: {parsedData.ambiguous.map((a) => a.field).join(", ")}. Please verify below.
+                    Ambiguous value detected: {parsedData.ambiguous.map((a) => a.field).join(", ")}. Please verify below.
                   </span>
                 </div>
               )}
@@ -267,6 +347,17 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
                 </div>
 
                 <div className="field-group">
+                  <label>Perceived Intensity (1-10 RPE):</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="10"
+                    value={editableFields.perceivedIntensity || 6}
+                    onChange={(e) => handleFieldChange("perceivedIntensity", Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="field-group">
                   <label>Fatigue (1-10):</label>
                   <input
                     type="number"
@@ -289,6 +380,18 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
                 </div>
 
                 <div className="field-group">
+                  <label>Hydration (Liters):</label>
+                  <input
+                    type="number"
+                    step="0.25"
+                    min="0"
+                    max="10"
+                    value={editableFields.hydrationLiters || 2.5}
+                    onChange={(e) => handleFieldChange("hydrationLiters", Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="field-group">
                   <label>Post-Workout Replenishment:</label>
                   <select
                     value={editableFields.postWorkoutFueling ? "yes" : "no"}
@@ -301,7 +404,7 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
 
                 <div className="field-group full-width">
                   <label>Skipped Meals Logged:</label>
-                  <div className="skipped-tags-selector">
+                  <div className="skipped-tags-selector" style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "4px" }}>
                     {["Breakfast", "Lunch", "Dinner", "Snacks"].map((meal) => {
                       const isSelected = editableFields.skippedMeals?.includes(meal);
                       return (
@@ -323,13 +426,25 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
                     })}
                   </div>
                 </div>
+
+                {editableFields.hasIllnessOrInjury && (
+                  <div className="field-group full-width" style={{ background: "rgba(239, 68, 68, 0.1)", border: "1px solid rgba(239, 68, 68, 0.3)", padding: "10px", borderRadius: "8px" }}>
+                    <label style={{ color: "#fca5a5" }}>Illness or Injury Details:</label>
+                    <input
+                      type="text"
+                      value={editableFields.illnessDetails || editableFields.injuryDetails || "Active concern"}
+                      onChange={(e) => handleFieldChange("illnessDetails", e.target.value)}
+                      placeholder="e.g. Mild fever / hamstring tightness"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="modal-actions-footer">
-                <button className="secondary-button" onClick={onClose}>
+                <button type="button" className="secondary-button" onClick={onClose}>
                   Cancel
                 </button>
-                <button className="primary-button confirm-btn" onClick={handleConfirmAndSave}>
+                <button type="button" className="primary-button confirm-btn" onClick={handleConfirmAndSave}>
                   <CheckCircle2 size={16} />
                   Confirm & Save Check-In
                 </button>
