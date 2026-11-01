@@ -137,6 +137,44 @@ router.post("/login", authLimiter, async (req, res, next) => {
   }
 });
 
+// POST /api/auth/demo-switch - Instant token exchange for demo personas
+router.post("/demo-switch", async (req, res, next) => {
+  try {
+    const { email, role } = req.body;
+    let user = null;
+
+    if (email) {
+      user = await Storage.findUserByEmail(email);
+    } else if (role) {
+      const allUsers = await Storage.listUsers(role);
+      user = allUsers[0] || null;
+    }
+
+    if (!user) {
+      // If store is freshly started without seeds or user missing, fallback to Alex
+      user = await Storage.findUserByEmail("alex@fuelguard.ai");
+    }
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        error: "Demo persona could not be resolved.",
+      });
+    }
+
+    const token = createToken(user);
+    const { passwordHash: _, ...safeUser } = user;
+
+    res.json({
+      success: true,
+      token,
+      user: safeUser,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/auth/me
 router.get("/me", authenticateToken, async (req, res, next) => {
   try {

@@ -43,7 +43,7 @@ export function HealthcarePage({ currentUser }) {
 
   useEffect(() => {
     fetchRoster();
-  }, []);
+  }, [currentUser]);
 
   useEffect(() => {
     if (selectedAthleteId) {

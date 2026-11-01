@@ -242,6 +242,20 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    // If no token stored yet, ensure demo token is acquired
+    if (!getStoredToken()) {
+      api.demoSwitch("alex@fuelguard.ai", "athlete")
+        .then((res) => {
+          if (res.success && res.token) {
+            setStoredToken(res.token);
+            if (res.user) {
+              setStoredUser(res.user);
+              setCurrentUser(res.user);
+            }
+          }
+        })
+        .catch(() => {});
+    }
     loadUserData();
   }, [loadUserData, currentUser]);
 
@@ -258,9 +272,22 @@ export function App() {
     setCurrentView("dashboard");
   };
 
-  const handleRoleSwitch = (demoUser) => {
+  const handleRoleSwitch = async (demoUser) => {
     setCurrentUser(demoUser);
     setStoredUser(demoUser);
+    try {
+      const res = await api.demoSwitch(demoUser.email, demoUser.role);
+      if (res.success && res.token) {
+        setStoredToken(res.token);
+        if (res.user) {
+          setStoredUser(res.user);
+          setCurrentUser(res.user);
+        }
+      }
+    } catch (err) {
+      console.warn("Demo token exchange notice:", err.message);
+    }
+
     if (demoUser.role === "coach") {
       setCurrentView("coach");
     } else if (demoUser.role === "healthcare") {
@@ -541,15 +568,22 @@ export function App() {
         </main>
       </div>
 
-      {/* Floating FuelMate AI Assistant Toggle Button */}
+      {/* 3D Floating FuelMate AI Holographic Orb */}
       <button
-        className="floating-ai-btn"
+        className="floating-ai-orb-btn"
         onClick={() => setFuelMateOpen(true)}
-        title="Chat with FuelMate AI Assistant"
+        title="Chat with FuelMate AI Sports Assistant"
         aria-label="Open FuelMate AI Assistant"
       >
-        <Bot size={22} className="icon-gold" />
-        <span className="floating-btn-text">FuelMate AI</span>
+        <div className="orb-halo-pulse"></div>
+        <div className="orb-core-3d">
+          <Bot size={22} className="orb-icon-bot" />
+          <span className="orb-status-dot"></span>
+        </div>
+        <div className="orb-label-content">
+          <span className="orb-title">FuelMate AI</span>
+          <span className="orb-subtitle">Sports Agent</span>
+        </div>
       </button>
 
       {/* Persistent FuelMate Assistant Drawer */}

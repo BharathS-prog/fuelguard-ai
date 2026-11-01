@@ -101,19 +101,97 @@ ${currentHydration ? `*Your last logged intake was ${currentHydration} L.*\n` : 
     };
   }
 
-  // Sleep and rest
-  if (query.includes("sleep") || query.includes("tired") || query.includes("fatigue") || query.includes("sore")) {
+  // Greetings & Identity
+  if (/^(hi|hello|hey|greetings|good morning|good afternoon|good evening|who are you|what can you do)/i.test(query)) {
     return {
-      text: `### Sleep & Neuromuscular Recovery
-- **Slow-Wave Sleep (Deep Sleep):** Critical for human growth hormone (HGH) release, protein synthesis, and physical muscle tissue repair.
-- **REM Sleep:** Essential for motor skill learning, neuromuscular memory consolidation, and mental resilience.
-- **Actionable Hygiene Tips:**
-  • Maintain a consistent bedtime and wake-up time (±30 mins).
-  • Keep bedroom cool (18–20°C / 65–68°F).
-  • Dim blue light and avoid screen exposure 45 minutes before sleep.
-  • Avoid caffeine within 8 hours of anticipated bedtime.`,
+      text: `### 👋 Hello! I am FuelMate AI
+I am your dedicated athletic recovery intelligence and sports nutrition co-pilot on FuelGuard AI.
+
+**Here is what I can analyze and calculate for you:**
+- **Recovery Analysis:** Deep breakdown of your 0–100 risk score and moving baseline trends.
+- **Nutrient Timing:** Precision pre-workout fueling and 45-minute post-workout anabolic window guidelines.
+- **Macronutrient Guidance:** Weight-adjusted carbohydrate (3–8 g/kg) and protein (1.6–2.2 g/kg) targets.
+- **Hydration Protocols:** Sweat-rate replenishment, electrolyte concentrations (sodium/potassium), and cramping mitigation.
+- **Sleep Architecture:** Strategies to maximize slow-wave delta sleep and neuromuscular repair.
+
+*Try asking: "What should I eat after high-intensity training?" or "Explain my current recovery score!"*`,
       isEmergency: false,
-      provider: "FuelMate Deterministic Sports Science Engine",
+      provider: "FuelMate Sports Intelligence Engine",
+    };
+  }
+
+  // Macronutrients & Protein / Carbs
+  if (query.includes("macro") || query.includes("protein") || query.includes("carb") || query.includes("calorie")) {
+    return {
+      text: `### 🥩 Evidence-Based Macronutrient Targets for Athletes
+
+1. **Carbohydrates (Primary Muscle Glycogen Fuel):**
+   - **Moderate Training (1 hr/day):** 5–7 g per kg body mass.
+   - **High-Intensity / Endurance (1–3 hrs/day):** 6–10 g per kg body mass.
+   - **Key Sources:** Oats, sweet potatoes, jasmine rice, quinoa, bananas, and tart cherries.
+
+2. **Protein (Muscle Protein Synthesis & Tissue Repair):**
+   - **Target Window:** 1.6–2.2 g per kg body mass split across 4–5 meals (25–40g per feeding with ≥2.7g leucine).
+   - **Optimal Sources:** Whey isolate, eggs, chicken breast, Greek yogurt, salmon, tofu, and tempeh.
+
+3. **Healthy Fats (Hormonal Balance & Cellular Integrity):**
+   - **Target Window:** 0.8–1.2 g per kg body mass (20–30% of total caloric intake).
+   - **Key Sources:** Extra virgin olive oil, avocados, chia seeds, walnuts, and omega-3 fatty acids.`,
+      isEmergency: false,
+      provider: "FuelMate Sports Intelligence Engine",
+    };
+  }
+
+  // Muscle Soreness, DOMS, and Recovery Techniques
+  if (query.includes("doms") || query.includes("soreness") || query.includes("stiff") || query.includes("massage") || query.includes("foam roll") || query.includes("cold plunge")) {
+    return {
+      text: `### 🧊 Managing Muscle Soreness (DOMS) & Accelerating Recovery
+
+Delayed Onset Muscle Soreness (DOMS) peaks 24–48 hours post eccentric or high-volume training.
+
+- **Active Recovery (Zone 1):** 20–30 minutes of low-intensity cycling or walking increases microvascular blood flow, clearing metabolic byproducts without inducing mechanical strain.
+- **Cold Water Immersion vs Hypertrophy:** Cold plunges (10–15°C for 10 min) reduce acute inflammation and soreness perception, but if maximal muscle hypertrophy is your primary goal, avoid cold plunge immediately post-resistance training.
+- **Compression & Percussive Therapy:** 15 minutes of foam rolling or percussive massage decreases perceived pain thresholds by dampening nociceptive tone.
+- **Nutrition Support:** Tart cherry juice (anthocyanins), curcumin (500mg), and omega-3s attenuate secondary inflammatory muscle damage.`,
+      isEmergency: false,
+      provider: "FuelMate Sports Intelligence Engine",
+    };
+  }
+
+  // Supplements: Creatine, Caffeine, Beta-Alanine, Electrolytes
+  if (query.includes("creatine") || query.includes("caffeine") || query.includes("supplement") || query.includes("beta alanine") || query.includes("vitamin")) {
+    return {
+      text: `### 💊 Tier-1 Ergogenic Supplements (AIS Group A Verified)
+
+- **Creatine Monohydrate:**
+  - *Dose:* 3–5 g daily (no loading phase strictly necessary).
+  - *Mechanism:* Increases intramuscular phosphocreatine stores by 20%, boosting high-intensity power output and cellular hydration.
+- **Caffeine:**
+  - *Dose:* 3–6 mg per kg body weight taken 45–60 minutes pre-workout.
+  - *Mechanism:* Adenosine receptor antagonist; lowers rate of perceived exertion (RPE) and increases motor unit recruitment.
+- **Beta-Alanine:**
+  - *Dose:* 3.2–6.4 g/day split over multiple doses.
+  - *Mechanism:* Buffers intramuscular hydrogen ions (H+), delaying fatigue in 1–4 minute anaerobic efforts.
+- **Electrolytes (Sodium):**
+  - *Dose:* 500–1000 mg/L in sweat-heavy endurance conditions to prevent hyponatremia and retain extracellular volume.`,
+      isEmergency: false,
+      provider: "FuelMate Sports Intelligence Engine",
+    };
+  }
+
+  // Rest Days & Deloads
+  if (query.includes("rest day") || query.includes("deload") || query.includes("overtraining") || query.includes("burnout")) {
+    return {
+      text: `### 🛡️ Rest Day Optimization & Deload Protocols
+
+Rest days are when biological adaptation and supercompensation actually occur:
+
+1. **Maintain Nutritional Energy Availability:** Do not drastically drop calories on rest days. Keep protein high (2.0 g/kg) and consume complex carbs to replenish deep liver and muscle glycogen.
+2. **Hydration:** Aim for 3.0 Liters of water with mineral electrolytes to support cellular rehydration.
+3. **Parasympathetic Tone:** Engage in light mobility, breathwork (4-7-8 breathing), nature walks, and ensure 8–9 hours of sleep.
+4. **Deload Signal:** If your FuelGuard score remains in **ORANGE/RED** for 3+ consecutive days with elevated resting heart rate or persistent fatigue, a 40–50% volume deload week is strongly recommended.`,
+      isEmergency: false,
+      provider: "FuelMate Sports Intelligence Engine",
     };
   }
 

@@ -77,36 +77,67 @@ export function DashboardPage({
             </button>
           </div>
 
-          <div className="score-dial-wrap">
-            <svg className="score-dial-svg" width="160" height="160" viewBox="0 0 160 160">
+          <div className="score-dial-wrap-3d">
+            <svg className="score-dial-svg-3d" width="190" height="190" viewBox="0 0 190 190">
+              <defs>
+                <linearGradient id="dialGradient3D" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor={bandColor} stopOpacity="1" />
+                  <stop offset="100%" stopColor="#00d2ff" stopOpacity="0.85" />
+                </linearGradient>
+                <filter id="neonDialGlow" x="-20%" y="-20%" width="140%" height="140%">
+                  <feGaussianBlur stdDeviation="6" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+
+              {/* Outer metallic tick markers circle */}
               <circle
-                cx="80"
-                cy="80"
-                r={radius}
-                className="dial-bg-circle"
-                strokeWidth="12"
+                cx="95"
+                cy="95"
+                r="82"
+                stroke="rgba(255, 255, 255, 0.08)"
+                strokeWidth="1.5"
+                strokeDasharray="2 6"
                 fill="none"
               />
+
+              {/* Background recessed groove */}
               <circle
-                cx="80"
-                cy="80"
-                r={radius}
-                className="dial-value-circle"
-                strokeWidth="12"
+                cx="95"
+                cy="95"
+                r="70"
+                className="dial-bg-groove-3d"
+                strokeWidth="14"
                 fill="none"
-                stroke={bandColor}
-                strokeDasharray={circumference}
-                strokeDashoffset={strokeDashoffset}
+              />
+
+              {/* Active 3D glowing progress arc */}
+              <circle
+                cx="95"
+                cy="95"
+                r="70"
+                className="dial-value-arc-3d"
+                strokeWidth="14"
+                fill="none"
+                stroke="url(#dialGradient3D)"
+                filter="url(#neonDialGlow)"
+                strokeDasharray={2 * Math.PI * 70}
+                strokeDashoffset={(2 * Math.PI * 70) - (score / 100) * (2 * Math.PI * 70)}
                 strokeLinecap="round"
-                transform="rotate(-90 80 80)"
+                transform="rotate(-90 95 95)"
               />
             </svg>
-            <div className="score-dial-inner-text">
-              <span className="score-number" style={{ color: bandColor }}>
+
+            {/* Elevated 3D Inner Pedestal */}
+            <div className="score-dial-pedestal-3d">
+              <span className="score-number-3d" style={{ color: bandColor }}>
                 {score}
               </span>
-              <span className="score-max">/ 100</span>
-              <span className="score-band-label" style={{ color: bandColor }}>
+              <span className="score-max-3d">/ 100</span>
+              <span className="score-band-tag-3d" style={{ borderColor: `${bandColor}55`, color: bandColor }}>
                 {band}
               </span>
             </div>

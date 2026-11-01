@@ -2,15 +2,15 @@
  * FuelGuard AI - FuelMate Conversational AI Assistant Routes
  */
 const express = require("express");
-const { authenticateToken } = require("../middleware/auth");
+const { authenticateOptional } = require("../middleware/auth");
 const { aiLimiter } = require("../middleware/rateLimiters");
 const { chatWithFuelMate } = require("../services/aiService");
 const Storage = require("../models/storage");
 
 const router = express.Router();
 
-// POST /api/ai/chat - Send message to FuelMate
-router.post("/chat", authenticateToken, aiLimiter, async (req, res, next) => {
+// POST /api/ai/chat - Send message to FuelMate (works authenticated or in guest/demo mode)
+router.post("/chat", authenticateOptional, aiLimiter, async (req, res, next) => {
   try {
     const { message, history = [] } = req.body;
 

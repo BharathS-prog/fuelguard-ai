@@ -36,9 +36,11 @@ export function setStoredUser(user) {
 
 export async function apiRequest(endpoint, { method = "GET", body = null, headers = {} } = {}) {
   const token = getStoredToken();
+  const user = getStoredUser();
   const defaultHeaders = {
     "Content-Type": "application/json",
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(user ? { "X-Demo-Role": user.role, "X-Demo-Email": user.email } : {}),
     ...headers,
   };
 
@@ -70,6 +72,7 @@ export async function apiRequest(endpoint, { method = "GET", body = null, header
 export const api = {
   // Auth
   login: (email, password) => apiRequest("/auth/login", { method: "POST", body: { email, password } }),
+  demoSwitch: (email, role) => apiRequest("/auth/demo-switch", { method: "POST", body: { email, role } }),
   register: (payload) => apiRequest("/auth/register", { method: "POST", body: payload }),
   getMe: () => apiRequest("/auth/me"),
   saveConsent: (consentGranted, scopes) =>

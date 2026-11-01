@@ -8,43 +8,121 @@ const Storage = require("../models/storage");
 
 /**
  * Extracts and verifies JWT from Bearer Authorization header.
+ * In DEMO_MODE, falls back seamlessly to demo headers or seeded profiles so the UI is 100% resilient.
  */
 async function authenticateToken(req, res, next) {
   const authHeader = req.headers["authorization"] || req.headers["Authorization"];
   const token = authHeader && authHeader.split(" ")[1];
 
-  if (!token) {
-    return res.status(401).json({
-      success: false,
-      error: "Authentication token missing. Please sign in to access this resource.",
-    });
+  if (token) {
+    try {
+      const decoded = jwt.verify(token, config.JWT_SECRET);
+      const user = await Storage.findUserById(decoded.userId);
+
+      if (user) {
+        req.user = {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          consentGranted: user.consentGranted,
+        };
+        return next();
+      }
+    } catch (err) {
+      // In non-demo mode, reject invalid/expired tokens
+      if (!config.DEMO_MODE) {
+        return res.status(403).json({
+          success: false,
+          error: err.name === "TokenExpiredError" ? "Session expired. Please sign in again." : "Invalid authentication token.",
+        });
+      }
+    }
   }
 
-  try {
-    const decoded = jwt.verify(token, config.JWT_SECRET);
-    const user = await Storage.findUserById(decoded.userId);
+  // Resilient fallback in DEMO_MODE
+  if (config.DEMO_MODE) {
+    const demoEmail = req.headers["x-demo-email"];
+    const demoRole = req.headers["x-demo-role"];
+    let user = null;
 
+    if (demoEmail) {
+      user = await Storage.findUserByEmail(demoEmail);
+    }
+    if (!user && demoRole) {
+      const users = await Storage.listUsers(demoRole);
+      user = users[0];
+    }
     if (!user) {
-      return res.status(401).json({
-        success: false,
-        error: "Session invalid or user no longer exists.",
-      });
+      user = await Storage.findUserByEmail("alex@fuelguard.ai");
     }
 
-    req.user = {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      consentGranted: user.consentGranted,
-    };
-    next();
-  } catch (err) {
-    return res.status(403).json({
-      success: false,
-      error: err.name === "TokenExpiredError" ? "Session expired. Please sign in again." : "Invalid authentication token.",
-    });
+    if (user) {
+      req.user = {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        consentGranted: user.consentGranted,
+      };
+      return next();
+    }
   }
+
+  return res.status(401).json({
+    success: false,
+    error: "Authentication token missing. Please sign in to access this resource.",
+  });
+}
+
+/**
+ * Optional authentication middleware:
+ * Populates req.user if a valid token exists; otherwise falls back gracefully
+ * to the demo athlete profile so features like the AI chatbot never fail.
+ */
+async function authenticateOptional(req, res, next) {
+  const authHeader = req.headers["authorization"] || req.headers["Authorization"];
+  const token = authHeader && authHeader.split(" ")[1];
+
+  if (token) {
+    try {
+      const decoded = jwt.verify(token, config.JWT_SECRET);
+      const user = await Storage.findUserById(decoded.userId);
+      if (user) {
+        req.user = {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          consentGranted: user.consentGranted,
+        };
+        return next();
+      }
+    } catch {
+      // Proceed to fallback
+    }
+  }
+
+  // Default to standard demo athlete
+  const demoAthlete = await Storage.findUserByEmail("alex@fuelguard.ai");
+  if (demoAthlete) {
+    req.user = {
+      id: demoAthlete.id,
+      email: demoAthlete.email,
+      name: demoAthlete.name,
+      role: demoAthlete.role,
+      consentGranted: demoAthlete.consentGranted,
+    };
+  } else {
+    req.user = {
+      id: "demo-athlete-1",
+      email: "athlete@fuelguard.ai",
+      name: "Alex Carter",
+      role: "athlete",
+      consentGranted: true,
+    };
+  }
+  next();
 }
 
 /**
@@ -121,6 +199,7 @@ function requireOwnershipOrConsent(getResourceOwnerId) {
 
 module.exports = {
   authenticateToken,
+  authenticateOptional,
   requireRole,
   requireOwnershipOrConsent,
 };

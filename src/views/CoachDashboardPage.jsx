@@ -52,7 +52,7 @@ export function CoachDashboardPage({ currentUser }) {
 
   useEffect(() => {
     fetchRoster();
-  }, []);
+  }, [currentUser]);
 
   useEffect(() => {
     if (selectedAthleteId) {
