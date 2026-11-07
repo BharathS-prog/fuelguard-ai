@@ -132,10 +132,22 @@ python wokwi/serial_bridge.py
 # Standalone simulation mode (no hardware or Wokwi tab required):
 python wokwi/serial_bridge.py --simulate
 ```
+*Tip: You can also use the interactive **⚡ Telemetry Generator toolbar** directly on the ESP32 IoT Monitor page in the web app to inject test states (🟢 Safe Baseline, 🟡 Warning, 🔴 Critical Hazard) and toggle live WebSocket pulsing without touching the terminal.*
 
 ---
 
-## 6. Project Documentation Index
+## 6. Visual Design System & Spatial Architecture
+
+The platform features a modern **3D spatial cyber-athletics aesthetic**:
+- **Palette**: Deep void canvas (`#040914`), obsidian surfaces (`#0a1324`), elevated cyber cards (`#0e1b33`) accented by Cyber Emerald (`#00f5a0`), Electric Cyan (`#00d2ff`), Safety Amber (`#ffb703`), and Crimson Critical (`#ff3366`).
+- **3D Depth & Specular Lighting**: Realistic depth with `--shadow-3d-card`, `--shadow-3d-raised`, top inset specular edges (`1px solid rgba(255, 255, 255, 0.08)`), and subtle ambient glow rings.
+- **Dynamic Floating FuelMate AI Orb**: 3D floating orb in the bottom-right corner with concentric pulsing neon halos (`pulseOrbHalo`), hover physics, and full keyboard accessibility.
+- **Holographic 3D Risk Gauge**: Precision SVG dial with dual-stop neon radial gradient, metallic tick markers, and elevated pedestal ring.
+- **Generous Free-Space Alignment**: Desktop and tablet layouts feature structured 32px/48px container padding and clean grid separation to eliminate visual clutter.
+
+---
+
+## 7. Project Documentation Index
 
 - [ARCHITECTURE.md](file:///c:/Users/Bharath/fuelguard-ai/ARCHITECTURE.md) &mdash; Detailed system design, data flows, and state management.
 - [API_DOCUMENTATION.md](file:///c:/Users/Bharath/fuelguard-ai/API_DOCUMENTATION.md) &mdash; Complete REST API contracts, schemas, and WebSocket protocols.
