@@ -60,11 +60,20 @@ app.use(
 
 app.use(
   cors({
-    origin: (origin, callback) => {
-      // Allow localhost, Vite dev server, and non-browser curl/Postman requests
-      callback(null, true);
-    },
+    origin: true,
     credentials: true,
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "X-Demo-Role",
+      "X-Demo-Email",
+      "x-demo-role",
+      "x-demo-email",
+      "Accept",
+      "Origin",
+      "X-Requested-With",
+    ],
   })
 );
 

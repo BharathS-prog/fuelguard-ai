@@ -204,6 +204,20 @@ export function App() {
 
   useEffect(() => {
     connectWebSocket();
+    // Preload sensor history buffer so waveforms display immediately
+    fetch("http://localhost:3001/api/history")
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.history && data.history.length > 0) {
+          setSensorHistory(data.history);
+          const last = data.history[data.history.length - 1];
+          if (last) {
+            setSensorData(last);
+            setLastUpdated(new Date());
+          }
+        }
+      })
+      .catch(() => {});
     return () => {
       if (socketRef.current) {
         socketRef.current.close();
@@ -273,19 +287,21 @@ export function App() {
   };
 
   const handleRoleSwitch = async (demoUser) => {
-    setCurrentUser(demoUser);
-    setStoredUser(demoUser);
     try {
       const res = await api.demoSwitch(demoUser.email, demoUser.role);
       if (res.success && res.token) {
         setStoredToken(res.token);
-        if (res.user) {
-          setStoredUser(res.user);
-          setCurrentUser(res.user);
-        }
+        const resolvedUser = res.user || demoUser;
+        setStoredUser(resolvedUser);
+        setCurrentUser(resolvedUser);
+      } else {
+        setStoredUser(demoUser);
+        setCurrentUser(demoUser);
       }
     } catch (err) {
       console.warn("Demo token exchange notice:", err.message);
+      setStoredUser(demoUser);
+      setCurrentUser(demoUser);
     }
 
     if (demoUser.role === "coach") {

@@ -32,7 +32,26 @@ let latestData = {
 
 let sensorHistory = [];
 let riskEvents = [];
-let lastRiskLevel = null;
+let lastRiskLevel = 0;
+
+// Pre-seed realistic baseline telemetry buffer so waveform charts are active on startup
+for (let i = 24; i >= 0; i--) {
+  const t = new Date(Date.now() - i * 3000).toISOString();
+  const baseTemp = 22.8 + Math.sin(i / 3) * 1.2;
+  const baseMotion = 0.45 + Math.abs(Math.sin(i / 2)) * 0.75;
+  sensorHistory.push({
+    temperature: Math.round(baseTemp * 10) / 10,
+    accelerationX: Math.round(Math.sin(i / 2) * 50) / 100,
+    accelerationY: Math.round(Math.cos(i / 2) * 45) / 100,
+    accelerationZ: Math.round((9.81 + Math.sin(i / 4) * 0.3) * 100) / 100,
+    motion: Math.round(baseMotion * 100) / 100,
+    riskLevel: 0,
+    riskName: "STABLE",
+    message: "Baseline telemetry active",
+    buzzerSilenced: false,
+    timestamp: t,
+  });
+}
 
 let activeWss = null;
 
@@ -189,6 +208,42 @@ router.post("/api/wokwi/data", (req, res) => {
     data: reading,
     dashboardsUpdated: dashboardCount,
   });
+});
+
+// POST /api/wokwi/simulate - Injects simulated hardware telemetry for interactive testing
+router.post("/api/wokwi/simulate", (req, res) => {
+  const { riskLevel = 0 } = req.body || {};
+  const riskStates = [
+    { riskLevel: 0, riskName: "STABLE", message: "Normal safe operation", temp: 23.2, mot: 0.6 },
+    { riskLevel: 1, riskName: "LOW", message: "Elevated activity detected", temp: 28.5, mot: 2.1 },
+    { riskLevel: 2, riskName: "MODERATE", message: "Thermal/motion warning threshold", temp: 38.0, mot: 4.8 },
+    { riskLevel: 3, riskName: "HIGH", message: "High hazard state - active alarm", temp: 49.2, mot: 7.2 },
+    { riskLevel: 4, riskName: "CRITICAL", message: "Critical physical limit exceeded", temp: 64.8, mot: 11.5 },
+  ];
+  const state = riskStates[riskLevel] ?? riskStates[0];
+  latestData = {
+    temperature: Math.round((state.temp + (Math.random() * 2 - 1)) * 10) / 10,
+    accelerationX: Math.round((Math.random() * 2 - 1) * 100) / 100,
+    accelerationY: Math.round((Math.random() * 2 - 1) * 100) / 100,
+    accelerationZ: Math.round((9.81 + (Math.random() * 0.8 - 0.4)) * 100) / 100,
+    motion: Math.round((state.mot + (Math.random() * 0.6 - 0.3)) * 100) / 100,
+    riskLevel: state.riskLevel,
+    riskName: state.riskName,
+    message: state.message,
+    buzzerSilenced: false,
+  };
+  const reading = addSensorReading(latestData);
+  let dashboardCount = 0;
+  if (activeWss) {
+    const message = JSON.stringify(reading);
+    activeWss.clients.forEach((client) => {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(message);
+        dashboardCount++;
+      }
+    });
+  }
+  res.json({ success: true, data: reading, dashboardsUpdated: dashboardCount });
 });
 
 module.exports = {

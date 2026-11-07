@@ -24,9 +24,34 @@ export function WokwiMonitorPage({
   // Pure SVG real-time motion chart
   // Trigger fade-in animation after component mounts
   const [animate, setAnimate] = useState(false);
+  const [streamActive, setStreamActive] = useState(false);
+
   useEffect(() => {
     setAnimate(true);
   }, []);
+
+  const injectSimulationPacket = async (riskLevel) => {
+    try {
+      await fetch("http://localhost:3001/api/wokwi/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ riskLevel }),
+      });
+    } catch (e) {
+      console.warn("Simulation inject notice:", e);
+    }
+  };
+
+  useEffect(() => {
+    let interval;
+    if (streamActive) {
+      interval = setInterval(() => {
+        const randomLevel = Math.random() > 0.85 ? 3 : Math.random() > 0.6 ? 1 : 0;
+        injectSimulationPacket(randomLevel);
+      }, 1500);
+    }
+    return () => clearInterval(interval);
+  }, [streamActive]);
 
   const renderMotionChart = () => {
     if (history.length < 2) {
@@ -190,6 +215,53 @@ export function WokwiMonitorPage({
             </div>
           </div>
           <small className="subtle-note">Gravity vector baseline: 9.81 m/s² on Z-axis</small>
+        </div>
+      </div>
+
+      {/* Interactive Telemetry Simulation Sandbox */}
+      <div className="dash-card simulation-bar-card" style={{ marginBottom: "20px" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+          <div>
+            <span style={{ fontSize: "0.8rem", color: "var(--neon-cyan)", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>
+              ⚡ Interactive Hardware Telemetry Generator
+            </span>
+            <p style={{ margin: "4px 0 0", fontSize: "0.85rem", color: "var(--text-secondary)" }}>
+              Inject physical sensor states directly into WebSocket bus to test waveform responsiveness & safety state machine:
+            </p>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+            <button
+              type="button"
+              className="secondary-button small-btn"
+              style={{ borderColor: "rgba(16, 185, 129, 0.4)", color: "#10b981" }}
+              onClick={() => injectSimulationPacket(0)}
+            >
+              🟢 Safe Baseline (22°C)
+            </button>
+            <button
+              type="button"
+              className="secondary-button small-btn"
+              style={{ borderColor: "rgba(245, 158, 11, 0.4)", color: "#f59e0b" }}
+              onClick={() => injectSimulationPacket(2)}
+            >
+              🟡 Warning (38°C)
+            </button>
+            <button
+              type="button"
+              className="secondary-button small-btn"
+              style={{ borderColor: "rgba(239, 68, 68, 0.4)", color: "#ef4444" }}
+              onClick={() => injectSimulationPacket(4)}
+            >
+              🔴 Critical Hazard (65°C)
+            </button>
+            <button
+              type="button"
+              className={`primary-button small-btn ${streamActive ? "active" : ""}`}
+              onClick={() => setStreamActive(!streamActive)}
+            >
+              {streamActive ? "⏹ Pause Stream" : "▶ Start Live Pulse"}
+            </button>
+          </div>
         </div>
       </div>
 
