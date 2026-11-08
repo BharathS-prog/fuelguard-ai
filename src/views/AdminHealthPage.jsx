@@ -70,7 +70,7 @@ export function AdminHealthPage() {
           <div className="service-details-list">
             <div className="service-detail-item">
               <span>Node.js Environment:</span>
-              <strong>{healthData?.system?.nodeVersion || process.version || "v22.x"}</strong>
+              <strong>{healthData?.system?.nodeVersion || "v22.x"}</strong>
             </div>
             <div className="service-detail-item">
               <span>Host Architecture:</span>

@@ -57,6 +57,35 @@ import { MLWorkbenchPage } from "./views/MLWorkbenchPage";
 
 const WS_URL = "ws://localhost:3001";
 
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error };
+  }
+  componentDidCatch(error, errorInfo) {
+    console.warn("FuelGuard View Boundary caught error:", error, errorInfo);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="dash-card error-boundary-card" style={{ padding: "32px", textAlign: "center", margin: "24px auto", maxWidth: "600px" }}>
+          <h3 style={{ color: "var(--neon-coral)", marginBottom: "12px" }}>View Temporarily Interrupted</h3>
+          <p style={{ color: "var(--text-secondary)", marginBottom: "20px" }}>
+            {this.state.error?.message || "An unexpected error occurred rendering this view."}
+          </p>
+          <button className="primary-button" onClick={() => this.setState({ hasError: false, error: null })}>
+            Reload View
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 const initialSensorData = {
   temperature: 22,
   accelerationX: 0,
@@ -429,6 +458,7 @@ export function App() {
 
           {/* View Routing Engine */}
           <div className="content-container">
+            <ErrorBoundary key={currentView}>
             {currentView === "landing" && (
               <LandingPage
                 onSelectRole={(role) => {
@@ -580,6 +610,7 @@ export function App() {
             {currentView === "ml" && (
               <MLWorkbenchPage />
             )}
+            </ErrorBoundary>
           </div>
         </main>
       </div>
