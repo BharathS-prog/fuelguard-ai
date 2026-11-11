@@ -47,11 +47,19 @@ router.post("/simulate", authenticateToken, async (req, res, next) => {
       ip: req.ip,
     });
 
+    const summaryMsg =
+      result.count > 0
+        ? `Synchronized ${result.count} new simulated wearable telemetry observations across ${days} days.`
+        : `Sync verified: All ${result.totalProcessed} telemetry records across ${days} days are up-to-date (duplicate prevention active).`;
+
     res.json({
       success: true,
-      message: `Generated ${result.count} simulated wearable telemetry observations across ${days} days.`,
+      message: summaryMsg,
       isSimulated: true,
       device: result.device,
+      count: result.count,
+      totalProcessed: result.totalProcessed,
+      duplicatesSkipped: result.duplicatesSkipped,
       observationsSample: result.observations.slice(0, 6),
     });
   } catch (err) {

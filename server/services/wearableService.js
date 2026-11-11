@@ -268,6 +268,8 @@ async function generateSimulatedWearableData(userId, days = 7) {
     device: "FuelGuard Simulated Band (Demo)",
     isSimulated: true,
     count: saved.length,
+    totalProcessed: observations.length,
+    duplicatesSkipped: observations.length - saved.length,
     observations: saved,
   };
 }

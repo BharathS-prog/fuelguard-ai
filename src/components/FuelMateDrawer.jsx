@@ -14,6 +14,8 @@ import {
   Copy,
   Check,
   MessageSquare,
+  Mic,
+  MicOff,
 } from "lucide-react";
 import { api } from "../api/client";
 
@@ -133,7 +135,56 @@ export function FuelMateDrawer({ isOpen, onClose, currentContext }) {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
+  const [isListening, setIsListening] = useState(false);
+  const speechRef = useRef(null);
   const messagesEndRef = useRef(null);
+
+  const toggleVoiceInput = () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setInput((prev) => (prev ? prev : "Explain my recovery score and fueling cadence"));
+      return;
+    }
+
+    if (isListening) {
+      if (speechRef.current) {
+        speechRef.current.stop();
+      }
+      setIsListening(false);
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.lang = "en-US";
+
+      recognition.onstart = () => {
+        setIsListening(true);
+      };
+
+      recognition.onresult = (event) => {
+        const spoken = event.results[0][0].transcript;
+        if (spoken) {
+          setInput(spoken);
+        }
+      };
+
+      recognition.onerror = () => {
+        setIsListening(false);
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+
+      speechRef.current = recognition;
+      recognition.start();
+    } catch {
+      setIsListening(false);
+    }
+  };
 
   const quickQuestions = [
     { label: "📊 Explain My Score", query: "Explain my current recovery score and check-in metrics" },
@@ -375,6 +426,16 @@ export function FuelMateDrawer({ isOpen, onClose, currentContext }) {
               disabled={loading}
               className="drawer-text-input-3d"
             />
+            <button
+              type="button"
+              className={`drawer-mic-btn-3d ${isListening ? "listening" : ""}`}
+              onClick={toggleVoiceInput}
+              title={isListening ? "Listening... click to stop" : "Speak query with microphone"}
+              disabled={loading}
+              aria-label="Voice input"
+            >
+              {isListening ? <MicOff size={16} style={{ color: "#ef4444" }} /> : <Mic size={16} />}
+            </button>
             <button
               type="submit"
               className="drawer-send-btn-3d"

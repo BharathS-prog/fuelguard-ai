@@ -11,6 +11,7 @@ import {
   Watch,
   CheckCircle2,
   ChevronRight,
+  ChevronLeft,
   Shield,
   FileText,
   Users,
@@ -116,6 +117,7 @@ export function App() {
   const [currentView, setCurrentView] = useState("dashboard");
   const [theme, setTheme] = useState("dark"); // 'dark' | 'contrast' | 'light'
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   // Modals & Drawers
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
@@ -393,19 +395,31 @@ export function App() {
 
       <div className="app-shell">
         {/* Navigation Sidebar */}
-        <aside className={`sidebar ${mobileMenuOpen ? "mobile-open" : ""}`}>
-          <div className="sidebar-brand-block" onClick={() => setCurrentView("landing")}>
-            <div className="brand-icon-box">
-              <Zap size={22} className="icon-gold" />
+        <aside className={`sidebar ${sidebarCollapsed ? "collapsed" : ""} ${mobileMenuOpen ? "mobile-open" : ""}`}>
+          <div className="sidebar-top-row">
+            <div className="sidebar-brand-block" onClick={() => setCurrentView("landing")}>
+              <div className="brand-icon-box">
+                <Zap size={18} className="icon-gold" />
+              </div>
+              {!sidebarCollapsed && (
+                <div>
+                  <span className="brand-name">FUELGUARD AI</span>
+                  <span className="brand-tagline">Detect &bull; Understand &bull; Prevent</span>
+                </div>
+              )}
             </div>
-            <div>
-              <span className="brand-name">FUELGUARD AI</span>
-              <span className="brand-tagline">Detect &bull; Understand &bull; Prevent</span>
-            </div>
+            <button
+              className="sidebar-collapse-toggle-btn"
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+              title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-label="Toggle sidebar width"
+            >
+              {sidebarCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+            </button>
           </div>
 
           <nav className="sidebar-nav">
-            <span className="nav-group-label">PLATFORM VIEWS</span>
+            {!sidebarCollapsed && <span className="nav-group-label">PLATFORM VIEWS</span>}
             {visibleNav.map((item) => {
               const Icon = item.icon;
               const isActive = currentView === item.id;
@@ -417,9 +431,10 @@ export function App() {
                     setCurrentView(item.id);
                     setMobileMenuOpen(false);
                   }}
+                  title={sidebarCollapsed ? item.label : undefined}
                 >
-                  <Icon size={18} />
-                  <span>{item.label}</span>
+                  <Icon size={15} />
+                  {!sidebarCollapsed && <span>{item.label}</span>}
                 </button>
               );
             })}
@@ -430,15 +445,21 @@ export function App() {
               <div className="user-avatar-initial">
                 {currentUser?.name?.charAt(0) || "U"}
               </div>
-              <div className="user-info-text">
-                <strong>{currentUser?.name || "Guest"}</strong>
-                <small>{currentUser?.role?.toUpperCase() || "ATHLETE"}</small>
-              </div>
+              {!sidebarCollapsed && (
+                <div className="user-info-text">
+                  <strong>{currentUser?.name || "Guest"}</strong>
+                  <small>{currentUser?.role?.toUpperCase() || "ATHLETE"}</small>
+                </div>
+              )}
             </div>
 
-            <button className="logout-nav-btn" onClick={handleLogout} title="Sign Out">
-              <LogOut size={16} />
-              <span>Sign Out</span>
+            <button
+              className="logout-nav-btn"
+              onClick={handleLogout}
+              title={sidebarCollapsed ? "Sign Out" : undefined}
+            >
+              <LogOut size={15} />
+              {!sidebarCollapsed && <span>Sign Out</span>}
             </button>
           </div>
         </aside>

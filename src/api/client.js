@@ -138,6 +138,8 @@ export const api = {
   // Admin
   getAdminHealth: () => apiRequest("/admin/health"),
   getAdminAuditLogs: () => apiRequest("/admin/audit-logs"),
+  getAdminUsers: () => apiRequest("/admin/users"),
+  getAdminAlerts: () => apiRequest("/admin/alerts"),
 
   // ML Demo
   trainMLModel: () => apiRequest("/ml/train", { method: "POST" }),

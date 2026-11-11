@@ -51,7 +51,16 @@ export function RoleSwitcher({ currentUser, onSwitchRole, currentView, onViewCha
         <div className="role-buttons-group">
           {DEMO_USERS.map((demo) => {
             const Icon = demo.icon;
-            const isActive = currentUser?.email === demo.email;
+            const isActive = currentUser?.email === demo.email && currentView !== "device";
+            const shortLabel =
+              demo.role === "athlete"
+                ? "Alex (athlete)"
+                : demo.role === "coach"
+                ? "Coach"
+                : demo.role === "healthcare"
+                ? "Doctor / Healthcare"
+                : "System (Admin)";
+
             return (
               <button
                 key={demo.role}
@@ -59,8 +68,8 @@ export function RoleSwitcher({ currentUser, onSwitchRole, currentView, onViewCha
                 onClick={() => onSwitchRole(demo)}
                 title={`Switch to ${demo.name} (${demo.title})`}
               >
-                <Icon size={14} style={{ color: demo.color }} />
-                <span>{demo.name.split(" ")[0]} ({demo.role})</span>
+                <Icon size={12} style={{ color: demo.color }} />
+                <span>{shortLabel}</span>
               </button>
             );
           })}
@@ -70,7 +79,7 @@ export function RoleSwitcher({ currentUser, onSwitchRole, currentView, onViewCha
             onClick={() => onViewChange("device")}
             title="Switch directly to ESP32 / Wokwi Hardware Sensor Demo"
           >
-            <Cpu size={14} style={{ color: "#ec4899" }} />
+            <Cpu size={12} style={{ color: "#ec4899" }} />
             <span>ESP32 / Wokwi IoT</span>
           </button>
         </div>
