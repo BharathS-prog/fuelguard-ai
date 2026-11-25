@@ -68,7 +68,7 @@ export function RoleSwitcher({ currentUser, onSwitchRole, currentView, onViewCha
                 onClick={() => onSwitchRole(demo)}
                 title={`Switch to ${demo.name} (${demo.title})`}
               >
-                <Icon size={12} style={{ color: demo.color }} />
+                <Icon size={11} style={{ color: demo.color }} />
                 <span>{shortLabel}</span>
               </button>
             );
@@ -79,7 +79,7 @@ export function RoleSwitcher({ currentUser, onSwitchRole, currentView, onViewCha
             onClick={() => onViewChange("device")}
             title="Switch directly to ESP32 / Wokwi Hardware Sensor Demo"
           >
-            <Cpu size={12} style={{ color: "#ec4899" }} />
+            <Cpu size={11} style={{ color: "#ec4899" }} />
             <span>ESP32 / Wokwi IoT</span>
           </button>
         </div>

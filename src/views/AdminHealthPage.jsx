@@ -221,10 +221,10 @@ export function AdminHealthPage() {
                 <span className="status-pill active">HEALTHY</span>
               </div>
               <div className="admin-hero-stat">
-                <Server size={28} className="icon-blue" />
+                <Server size={24} className="icon-blue" />
                 <div>
-                  <h3 style={{ margin: 0, fontSize: "16px" }}>FuelGuard Express Backend</h3>
-                  <p style={{ margin: "2px 0 0", fontSize: "12px", color: "var(--text-muted)" }}>
+                  <h3 style={{ margin: 0 }}>FuelGuard Express Backend</h3>
+                  <p style={{ margin: "2px 0 0", fontSize: "11px", color: "var(--text-muted)" }}>
                     Uptime: {healthData ? `${Math.floor(healthData.uptimeSeconds / 60)} minutes` : "Online"} &bull; Port: 3001
                   </p>
                 </div>
@@ -258,12 +258,12 @@ export function AdminHealthPage() {
                 </span>
               </div>
               <div className="admin-hero-stat">
-                <Database size={28} className="icon-gold" />
+                <Database size={24} className="icon-gold" />
                 <div>
-                  <h3 style={{ margin: 0, fontSize: "16px" }}>
+                  <h3 style={{ margin: 0 }}>
                     {healthData?.database?.mode === "mongodb" ? "MongoDB Atlas Engine" : "Zero-Crash In-Memory Store"}
                   </h3>
-                  <p style={{ margin: "2px 0 0", fontSize: "12px", color: "var(--text-muted)" }}>
+                  <p style={{ margin: "2px 0 0", fontSize: "11px", color: "var(--text-muted)" }}>
                     {healthData?.database?.uriConfigured ? "Atlas Connection Ready" : "High-Performance Dev Mode Active"}
                   </p>
                 </div>
@@ -295,10 +295,10 @@ export function AdminHealthPage() {
                 <span className="status-pill active">WS PORT 3001 ACTIVE</span>
               </div>
               <div className="admin-hero-stat">
-                <Radio size={28} className="icon-pink" />
+                <Radio size={24} className="icon-pink" />
                 <div>
-                  <h3 style={{ margin: 0, fontSize: "16px" }}>WebSocket Broadcaster</h3>
-                  <p style={{ margin: "2px 0 0", fontSize: "12px", color: "var(--text-muted)" }}>
+                  <h3 style={{ margin: 0 }}>WebSocket Broadcaster</h3>
+                  <p style={{ margin: "2px 0 0", fontSize: "11px", color: "var(--text-muted)" }}>
                     Real-time hardware & sensor broadcast bus
                   </p>
                 </div>

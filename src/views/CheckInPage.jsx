@@ -176,7 +176,7 @@ export function CheckInPage({ onCheckInSaved, onOpenVoice, existingCheckIn = nul
           {/* Section 1: Workout & Training Load */}
           <div className="checkin-card-section">
             <div className="section-title-wrap">
-              <Activity size={20} className="icon-blue" />
+              <Activity size={16} className="icon-blue" />
               <h3>1. Training Session & Workload</h3>
             </div>
 
@@ -243,7 +243,7 @@ export function CheckInPage({ onCheckInSaved, onOpenVoice, existingCheckIn = nul
           {/* Section 2: Nutrition & Hydration Cadence */}
           <div className="checkin-card-section">
             <div className="section-title-wrap">
-              <Utensils size={20} className="icon-gold" />
+              <Utensils size={16} className="icon-gold" />
               <h3>2. Fueling Cadence & Hydration</h3>
             </div>
 
@@ -318,7 +318,7 @@ export function CheckInPage({ onCheckInSaved, onOpenVoice, existingCheckIn = nul
           {/* Section 3: Sleep Architecture & Fatigue */}
           <div className="checkin-card-section">
             <div className="section-title-wrap">
-              <Moon size={20} className="icon-purple" />
+              <Moon size={16} className="icon-purple" />
               <h3>3. Sleep, Fatigue & Muscle Soreness</h3>
             </div>
 
@@ -389,7 +389,7 @@ export function CheckInPage({ onCheckInSaved, onOpenVoice, existingCheckIn = nul
           {/* Section 4: Performance & Symptoms */}
           <div className="checkin-card-section">
             <div className="section-title-wrap">
-              <AlertTriangle size={20} className="icon-gold" />
+              <AlertTriangle size={16} className="icon-gold" />
               <h3>4. Symptoms & Performance Observations</h3>
             </div>
 

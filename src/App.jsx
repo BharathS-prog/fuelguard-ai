@@ -399,7 +399,7 @@ export function App() {
           <div className="sidebar-top-row">
             <div className="sidebar-brand-block" onClick={() => setCurrentView("landing")}>
               <div className="brand-icon-box">
-                <Zap size={18} className="icon-gold" />
+                <Zap size={14} className="icon-gold" />
               </div>
               {!sidebarCollapsed && (
                 <div>
@@ -414,7 +414,7 @@ export function App() {
               title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
               aria-label="Toggle sidebar width"
             >
-              {sidebarCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
+              {sidebarCollapsed ? <ChevronRight size={12} /> : <ChevronLeft size={12} />}
             </button>
           </div>
 
@@ -433,7 +433,7 @@ export function App() {
                   }}
                   title={sidebarCollapsed ? item.label : undefined}
                 >
-                  <Icon size={15} />
+                  <Icon size={13} />
                   {!sidebarCollapsed && <span>{item.label}</span>}
                 </button>
               );
@@ -458,7 +458,7 @@ export function App() {
               onClick={handleLogout}
               title={sidebarCollapsed ? "Sign Out" : undefined}
             >
-              <LogOut size={15} />
+              <LogOut size={13} />
               {!sidebarCollapsed && <span>Sign Out</span>}
             </button>
           </div>
