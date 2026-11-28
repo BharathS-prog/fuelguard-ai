@@ -282,15 +282,15 @@ export function CoachDashboardPage({ currentUser }) {
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{
                   width: "100%",
-                  padding: "8px 12px 8px 34px",
+                  padding: "6px 10px 6px 30px",
                   background: "rgba(15, 23, 42, 0.6)",
                   border: "1px solid rgba(255, 255, 255, 0.1)",
-                  borderRadius: "8px",
+                  borderRadius: "6px",
                   color: "#fff",
-                  fontSize: "0.85rem",
+                  fontSize: "12px",
                 }}
               />
-              <Search size={14} style={{ position: "absolute", left: "10px", top: "11px", color: "#94a3b8" }} />
+              <Search size={13} style={{ position: "absolute", left: "9px", top: "9px", color: "#94a3b8" }} />
             </div>
 
             <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
@@ -300,9 +300,9 @@ export function CoachDashboardPage({ currentUser }) {
                   type="button"
                   onClick={() => setRiskFilter(f)}
                   style={{
-                    padding: "4px 10px",
-                    borderRadius: "14px",
-                    fontSize: "0.75rem",
+                    padding: "3px 8px",
+                    borderRadius: "10px",
+                    fontSize: "10px",
                     border: "1px solid",
                     borderColor: riskFilter === f ? "#10b981" : "rgba(255, 255, 255, 0.1)",
                     background: riskFilter === f ? "rgba(16, 185, 129, 0.2)" : "transparent",
@@ -318,7 +318,7 @@ export function CoachDashboardPage({ currentUser }) {
 
           <div className="roster-list">
             {filteredRoster.length === 0 ? (
-              <div style={{ padding: "20px", textAlign: "center", color: "#94a3b8", fontSize: "0.85rem" }}>
+              <div style={{ padding: "16px", textAlign: "center", color: "#94a3b8", fontSize: "12px" }}>
                 No athletes matching current filters.
               </div>
             ) : (
@@ -403,12 +403,12 @@ export function CoachDashboardPage({ currentUser }) {
                       value={noteType}
                       onChange={(e) => setNoteType(e.target.value)}
                       style={{
-                        padding: "6px 10px",
+                        padding: "5px 10px",
                         background: "rgba(15, 23, 42, 0.6)",
                         border: "1px solid rgba(255, 255, 255, 0.15)",
                         borderRadius: "6px",
                         color: "#fff",
-                        fontSize: "0.8rem",
+                        fontSize: "11.5px",
                       }}
                     >
                       <option value="training_adjustment">Training Adjustment</option>
@@ -473,12 +473,12 @@ export function CoachDashboardPage({ currentUser }) {
             </div>
 
             <form onSubmit={handleBroadcast} style={{ padding: "20px", display: "flex", flexDirection: "column", gap: "16px" }}>
-              <p style={{ margin: 0, fontSize: "0.85rem", color: "#94a3b8" }}>
+              <p className="subtext" style={{ margin: 0 }}>
                 This message will be dispatched immediately as an attributed coaching note and notification to all <strong>{roster.length} consented athletes</strong> in your squad.
               </p>
 
               <div>
-                <label style={{ fontSize: "0.85rem", display: "block", marginBottom: "6px", color: "#cbd5e1" }}>
+                <label style={{ display: "block", marginBottom: "6px" }}>
                   Broadcast Announcement:
                 </label>
                 <textarea
@@ -489,12 +489,12 @@ export function CoachDashboardPage({ currentUser }) {
                   onChange={(e) => setBroadcastText(e.target.value)}
                   style={{
                     width: "100%",
-                    padding: "10px",
+                    padding: "8px 12px",
                     background: "rgba(15, 23, 42, 0.7)",
                     border: "1px solid rgba(255, 255, 255, 0.15)",
-                    borderRadius: "8px",
+                    borderRadius: "6px",
                     color: "#fff",
-                    fontSize: "0.9rem",
+                    fontSize: "12px",
                   }}
                 />
               </div>
