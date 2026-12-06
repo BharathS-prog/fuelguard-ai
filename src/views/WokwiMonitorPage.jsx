@@ -219,17 +219,17 @@ export function WokwiMonitorPage({
       </div>
 
       {/* Interactive Telemetry Simulation Sandbox */}
-      <div className="dash-card simulation-bar-card" style={{ marginBottom: "20px" }}>
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+      <div className="dash-card simulation-bar-card" style={{ marginBottom: "16px" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
           <div>
-            <span style={{ fontSize: "0.8rem", color: "var(--neon-cyan)", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase" }}>
+            <span className="topic-badge-pill cyan">
               ⚡ Interactive Hardware Telemetry Generator
             </span>
-            <p style={{ margin: "4px 0 0", fontSize: "0.85rem", color: "var(--text-secondary)" }}>
+            <p className="subtext">
               Inject physical sensor states directly into WebSocket bus to test waveform responsiveness & safety state machine:
             </p>
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
             <button
               type="button"
               className="secondary-button small-btn"
