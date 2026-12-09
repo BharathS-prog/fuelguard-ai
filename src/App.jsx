@@ -29,6 +29,8 @@ import {
 } from "lucide-react";
 
 import { api, getStoredUser, getStoredToken, setStoredToken, setStoredUser } from "./api/client";
+import { loadLocalPreferences, saveLocalPreferences } from "./services/preferencesService";
+import { dispatchVoiceOrVisualAlert, stopSpeaking } from "./services/voiceService";
 import { EmergencyBanner } from "./components/EmergencyBanner";
 import { RoleSwitcher, DEMO_USERS } from "./components/RoleSwitcher";
 import { VoiceCheckInModal } from "./components/VoiceCheckInModal";
@@ -115,9 +117,11 @@ export function App() {
   });
 
   const [currentView, setCurrentView] = useState("dashboard");
-  const [theme, setTheme] = useState("dark"); // 'dark' | 'contrast' | 'light'
+  const [preferences, setPreferences] = useState(() => loadLocalPreferences());
+  const [theme, setTheme] = useState(() => loadLocalPreferences().theme || "dark"); // 'dark' | 'contrast' | 'light'
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [visualToast, setVisualToast] = useState(null);
 
   // Modals & Drawers
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
@@ -202,7 +206,7 @@ export function App() {
         });
 
         // Trigger alert if hardware risk changes
-        if (data.riskLevel > 0) {
+        if (data.riskLevel >= 2) {
           setSensorAlerts((prev) => {
             const newAlert = {
               id: Date.now(),
@@ -212,6 +216,15 @@ export function App() {
               time: now.toLocaleTimeString(),
             };
             return [newAlert, ...prev].slice(0, 50);
+          });
+          dispatchVoiceOrVisualAlert({
+            eventKey: `sensor-${data.riskLevel}-${Math.floor(Date.now() / 60000)}`,
+            category: "deviceAlerts",
+            title: `Sensor Alert: ${data.riskName}`,
+            message: data.message || "Elevated sensor reading detected.",
+            isUrgent: data.riskLevel >= 4,
+            preferences: loadLocalPreferences(),
+            onVisualAlert: (alertObj) => setVisualToast(alertObj),
           });
         }
       } catch (err) {
@@ -287,6 +300,44 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const classes = [
+      `theme-${theme}`,
+      `text-scale-${preferences.textSize || "normal"}`,
+      preferences.reducedMotion ? "reduced-motion" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    document.body.className = classes;
+  }, [theme, preferences.textSize, preferences.reducedMotion]);
+
+  const handleUpdatePreferences = useCallback(async (patch) => {
+    setPreferences((prev) => {
+      const merged = {
+        ...prev,
+        ...patch,
+        voiceAlertCategories: {
+          ...(prev.voiceAlertCategories || {}),
+          ...(patch.voiceAlertCategories || {}),
+        },
+      };
+      saveLocalPreferences(merged);
+      return merged;
+    });
+    if (patch.theme) {
+      setTheme(patch.theme);
+    }
+    try {
+      const res = await api.updatePreferences(patch);
+      if (res?.success && res.preferences) {
+        setPreferences(res.preferences);
+        saveLocalPreferences(res.preferences);
+      }
+    } catch {
+      // Local preferences remain saved
+    }
+  }, []);
+
+  useEffect(() => {
     // If no token stored yet, ensure demo token is acquired
     if (!getStoredToken()) {
       api.demoSwitch("alex@fuelguard.ai", "athlete")
@@ -301,6 +352,15 @@ export function App() {
         })
         .catch(() => {});
     }
+    api.getPreferences()
+      .then((res) => {
+        if (res?.success && res.preferences) {
+          setPreferences(res.preferences);
+          saveLocalPreferences(res.preferences);
+          if (res.preferences.theme) setTheme(res.preferences.theme);
+        }
+      })
+      .catch(() => {});
     loadUserData();
   }, [loadUserData, currentUser]);
 
@@ -378,7 +438,11 @@ export function App() {
   const visibleNav = navItems.filter((item) => item.roles.includes(currentRole));
 
   return (
-    <div className={`app-root theme-${theme}`}>
+    <div
+      className={`app-root theme-${theme} text-scale-${preferences.textSize || "normal"} ${
+        preferences.reducedMotion ? "reduced-motion" : ""
+      }`}
+    >
       {/* Top Demo Stakeholder Persona Switcher */}
       <RoleSwitcher
         currentUser={currentUser}
@@ -393,7 +457,35 @@ export function App() {
         onDismiss={() => setEmergencyData(null)}
       />
 
+      {/* Opt-In Visual & Voice Alert Toast */}
+      {visualToast && (
+        <div className={`alert-toast-banner ${visualToast.isUrgent ? "urgent" : ""}`} role="status">
+          <div>
+            <strong>{visualToast.title}</strong>
+            <p>{visualToast.message}</p>
+          </div>
+          <button
+            type="button"
+            className="icon-action-btn-3d close"
+            onClick={() => {
+              stopSpeaking();
+              setVisualToast(null);
+            }}
+            aria-label="Dismiss alert"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       <div className="app-shell">
+        {mobileMenuOpen && (
+          <div
+            className="sidebar-mobile-backdrop"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-hidden="true"
+          />
+        )}
         {/* Navigation Sidebar */}
         <aside className={`sidebar ${sidebarCollapsed ? "collapsed" : ""} ${mobileMenuOpen ? "mobile-open" : ""}`}>
           <div className="sidebar-top-row">
@@ -616,7 +708,9 @@ export function App() {
             {currentView === "settings" && (
               <SettingsPage
                 theme={theme}
-                onThemeChange={(newTheme) => setTheme(newTheme)}
+                onThemeChange={(newTheme) => handleUpdatePreferences({ theme: newTheme })}
+                preferences={preferences}
+                onUpdatePreferences={handleUpdatePreferences}
               />
             )}
 
@@ -659,13 +753,19 @@ export function App() {
         isOpen={fuelMateOpen}
         onClose={() => setFuelMateOpen(false)}
         currentContext={{ latestCheckIn: checkIns[0] || null, latestRisk }}
+        preferences={preferences}
+        onUpdatePreferences={handleUpdatePreferences}
+        onReminderCreated={(reminders) => handleUpdatePreferences({ reminders })}
       />
 
-      {/* Natural Language Voice Check-In Modal */}
+      {/* Natural Language Voice Check-In & Conversational Assistant Modal */}
       <VoiceCheckInModal
         isOpen={voiceModalOpen}
         onClose={() => setVoiceModalOpen(false)}
         onSaveCheckIn={handleCheckInSaved}
+        preferences={preferences}
+        onUpdatePreferences={handleUpdatePreferences}
+        onReminderCreated={(reminders) => handleUpdatePreferences({ reminders })}
       />
     </div>
   );

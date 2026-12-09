@@ -1,86 +1,246 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Mic, MicOff, Volume2, CheckCircle2, AlertCircle, RefreshCw, X, Sparkles, Moon, Activity, Flame, Droplets, AlertTriangle } from "lucide-react";
+import {
+  Mic,
+  MicOff,
+  Volume2,
+  Square,
+  CheckCircle2,
+  AlertCircle,
+  RefreshCw,
+  X,
+  Sparkles,
+  Moon,
+  Activity,
+  Flame,
+  Droplets,
+  AlertTriangle,
+  Send,
+  MessageSquare,
+  BellPlus,
+  Globe,
+} from "lucide-react";
 import { api } from "../api/client";
+import { LANGUAGE_OPTIONS, getLanguageMeta } from "../services/preferencesService";
+import {
+  getSpeechCapabilities,
+  createSpeechRecognizer,
+  speakText,
+  stopSpeaking,
+} from "../services/voiceService";
 
-export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
+export function VoiceCheckInModal({
+  isOpen,
+  onClose,
+  onSaveCheckIn,
+  preferences = {},
+  onUpdatePreferences,
+  onReminderCreated,
+}) {
+  const activeLang = preferences.preferredLanguage || "en";
+  const [assistantTab, setAssistantTab] = useState("conversation"); // 'conversation' | 'checkin'
   const [isListening, setIsListening] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [statusMessage, setStatusMessage] = useState("");
+  const [capabilities] = useState(() => getSpeechCapabilities());
+
+  // Conversational Assistant State
+  const [chatInput, setChatInput] = useState("");
+  const [chatLoading, setChatLoading] = useState(false);
+  const [conversation, setConversation] = useState([
+    {
+      id: "vc-init",
+      role: "assistant",
+      text:
+        activeLang === "ta"
+          ? "வணக்கம்! உங்கள் தூக்கம், பயிற்சி, உணவு அல்லது மீட்பு நிலை குறித்து பேசுங்கள் அல்லது தட்டச்சு செய்யுங்கள்."
+          : "Hi! Tap the microphone or type naturally — tell me how you slept, your upcoming training, or ask for your recovery status.",
+      language: activeLang,
+    },
+  ]);
+  const [savingRemId, setSavingRemId] = useState(null);
+
+  // Structured Check-In Parser State
   const [transcript, setTranscript] = useState("");
   const [parsing, setParsing] = useState(false);
   const [parsedData, setParsedData] = useState(null);
   const [editableFields, setEditableFields] = useState({});
-  const [statusMessage, setStatusMessage] = useState("");
-  const [isSpeaking, setIsSpeaking] = useState(false);
 
   const recognitionRef = useRef(null);
+  const convEndRef = useRef(null);
 
-  const samplePhrases = [
-    "I slept 5 hours, skipped breakfast, trained football for 90 minutes, and my fatigue is 8",
-    "7 hours sleep, trained running for 45 mins, effort 8, drank 4 glasses of water, recovery shake after",
-    "Feeling sick with fever, no workout today, slept 9 hours",
-    "Kalai saapidala, thookam 6 hours, bayangara fatigue",
-  ];
+  const samplePhrases =
+    activeLang === "ta"
+      ? [
+          "நேற்று 5 மணி நேரம் மட்டுமே தூங்கினேன், இன்று கால்பந்து பயிற்சி உள்ளது",
+          "என் recovery நிலை என்ன?",
+          "பயிற்சிக்குப் பிறகு தண்ணீர் குடிக்க நினைவூட்டு",
+        ]
+      : [
+          "I slept only 5 hours yesterday and I have football practice today",
+          "Show my recovery status",
+          "Remind me to drink water after training",
+          "I slept 6 hours, skipped breakfast, trained football for 90 minutes, fatigue 8",
+        ];
 
-  // Initialize Speech Recognition
-  const startListening = () => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setStatusMessage("Speech Recognition API unavailable in this browser. You can click a sample phrase or type manually.");
-      return;
-    }
-
-    try {
+  useEffect(() => {
+    if (isOpen) {
+      convEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    } else {
+      stopSpeaking();
+      setIsSpeaking(false);
       if (recognitionRef.current) {
-        recognitionRef.current.abort();
+        try {
+          recognitionRef.current.abort();
+        } catch {
+          // ignore
+        }
       }
+      setIsListening(false);
+    }
+  }, [conversation, isOpen]);
 
-      const recognition = new SpeechRecognition();
-      recognition.continuous = false;
-      recognition.interimResults = true;
-      recognition.lang = "en-US";
+  const speakResponse = (text, langOverride) => {
+    speakText(text, {
+      language: langOverride || activeLang,
+      voiceURI: preferences.ttsVoiceURI,
+      rate: preferences.ttsSpeed || 1.0,
+      onStart: () => setIsSpeaking(true),
+      onEnd: () => setIsSpeaking(false),
+      onError: () => setIsSpeaking(false),
+    });
+  };
 
-      recognition.onstart = () => {
+  const handleStopSpeaking = () => {
+    stopSpeaking();
+    setIsSpeaking(false);
+  };
+
+  const startListening = () => {
+    if (isSpeaking) handleStopSpeaking();
+
+    const meta = getLanguageMeta(activeLang);
+    const rec = createSpeechRecognizer({
+      lang: preferences.voiceRecognitionLang || meta.bcp47,
+      onStart: () => {
         setIsListening(true);
-        setStatusMessage("Listening... Speak your check-in naturally.");
-      };
-
-      recognition.onresult = (event) => {
-        let currentTranscript = "";
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          currentTranscript += event.results[i][0].transcript;
+        setStatusMessage(`Listening (${meta.nativeName})... Speak naturally.`);
+      },
+      onInterim: (text) => {
+        if (assistantTab === "conversation") {
+          setChatInput(text);
+        } else {
+          setTranscript(text);
         }
-        setTranscript(currentTranscript);
-      };
-
-      recognition.onerror = (event) => {
+      },
+      onError: (friendly) => {
         setIsListening(false);
-        setStatusMessage(`Microphone note: ${event.error}. You can also type or click sample phrases.`);
-      };
-
-      recognition.onend = () => {
+        setStatusMessage(friendly);
+      },
+      onEnd: (finalText) => {
         setIsListening(false);
-        if (transcript) {
-          handleParseTranscript(transcript);
+        if (finalText) {
+          if (assistantTab === "conversation") {
+            handleSendConversation(finalText);
+          } else {
+            handleParseTranscript(finalText);
+          }
         }
-      };
+      },
+    });
 
-      recognitionRef.current = recognition;
-      recognition.start();
+    if (!rec) return;
+    recognitionRef.current = rec;
+    try {
+      rec.start();
     } catch {
       setIsListening(false);
-      setStatusMessage("Could not access microphone. Please ensure microphone permissions are granted.");
+      setStatusMessage("Unable to start microphone. Please type your message below.");
     }
   };
 
   const stopListening = () => {
     if (recognitionRef.current) {
-      recognitionRef.current.stop();
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
     }
     setIsListening(false);
-    if (transcript) {
-      handleParseTranscript(transcript);
+  };
+
+  const handleSendConversation = async (overrideText) => {
+    const text = (overrideText || chatInput).trim();
+    if (!text || chatLoading) return;
+
+    const userTurn = {
+      id: `u-${Date.now()}`,
+      role: "user",
+      text,
+    };
+
+    const historyPayload = conversation
+      .filter((c) => c.id !== "vc-init")
+      .slice(-8)
+      .map((c) => ({ role: c.role, text: c.text }));
+
+    setConversation((prev) => [...prev, userTurn]);
+    setChatInput("");
+    setChatLoading(true);
+    setStatusMessage("");
+
+    try {
+      const res = await api.chatAI(text, historyPayload, {
+        preferredLanguage: activeLang,
+        mode: "voice",
+      });
+      if (res?.success && res.response) {
+        const botTurn = {
+          id: `a-${Date.now()}`,
+          role: "assistant",
+          text: res.response.text,
+          language: res.response.language || activeLang,
+          provider: res.response.provider,
+          isEmergency: res.response.isEmergency,
+          pendingAction: res.response.pendingAction || null,
+          followUpSuggestions: res.response.followUpSuggestions || [],
+        };
+        setConversation((prev) => [...prev, botTurn]);
+        if (capabilities.hasSynthesis) {
+          speakResponse(botTurn.text, botTurn.language);
+        }
+      } else {
+        throw new Error("Assistant response unavailable.");
+      }
+    } catch (err) {
+      setStatusMessage(`Assistant error: ${err.message}. Check backend connection and retry.`);
+    } finally {
+      setChatLoading(false);
     }
   };
 
+  const handleConfirmReminder = async (turnId, pendingAction) => {
+    setSavingRemId(turnId);
+    try {
+      const res = await api.createReminder({
+        title: pendingAction.title,
+        timeLabel: pendingAction.timeLabel,
+        category: pendingAction.category,
+      });
+      if (res?.success) {
+        onReminderCreated?.(res.reminders);
+        setConversation((prev) =>
+          prev.map((c) => (c.id === turnId ? { ...c, reminderConfirmed: true } : c))
+        );
+      }
+    } catch (err) {
+      setStatusMessage(`Could not save reminder: ${err.message}`);
+    } finally {
+      setSavingRemId(null);
+    }
+  };
+
+  // Structured Check-In Parser
   const handleParseTranscript = async (textToParse) => {
     const text = textToParse || transcript;
     if (!text.trim()) return;
@@ -110,30 +270,13 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
         setStatusMessage("Extraction complete! Review and adjust parameters before confirming.");
 
         if (res.result.spokenSummary) {
-          speakSummary(res.result.spokenSummary);
+          speakResponse(res.result.spokenSummary, "en");
         }
       }
     } catch (err) {
       setStatusMessage(`Parsing note: ${err.message}`);
     } finally {
       setParsing(false);
-    }
-  };
-
-  const speakSummary = (text) => {
-    if ("speechSynthesis" in window && text) {
-      try {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.rate = 1.0;
-        utterance.pitch = 1.0;
-        utterance.onstart = () => setIsSpeaking(true);
-        utterance.onend = () => setIsSpeaking(false);
-        utterance.onerror = () => setIsSpeaking(false);
-        window.speechSynthesis.speak(utterance);
-      } catch {
-        setIsSpeaking(false);
-      }
     }
   };
 
@@ -162,50 +305,119 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
       <div className="voice-modal-card">
         <div className="modal-header">
           <div className="modal-title-wrap">
-            <Sparkles className="icon-gold" size={20} />
-            <h3 id="voice-modal-title">Voice-Assisted Daily Check-In</h3>
+            <Sparkles className="icon-blue" size={18} />
+            <h3 id="voice-modal-title">FuelMate Conversational Voice Assistant</h3>
           </div>
-          <button className="modal-close-btn" onClick={onClose} aria-label="Close dialog">
-            <X size={18} />
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <div className="drawer-lang-select-wrap">
+              <Globe size={13} className="icon-blue" />
+              <select
+                aria-label="Voice assistant language"
+                value={activeLang}
+                onChange={(e) => {
+                  const code = e.target.value;
+                  const meta = getLanguageMeta(code);
+                  onUpdatePreferences?.({
+                    preferredLanguage: code,
+                    voiceRecognitionLang: meta.bcp47,
+                  });
+                }}
+                className="drawer-lang-select"
+              >
+                {LANGUAGE_OPTIONS.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.nativeName} ({l.name})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button className="modal-close-btn" onClick={onClose} aria-label="Close dialog">
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Mode Switcher Tabs */}
+        <div className="voice-mode-tabs">
+          <button
+            type="button"
+            className={`voice-tab-btn ${assistantTab === "conversation" ? "active" : ""}`}
+            onClick={() => setAssistantTab("conversation")}
+          >
+            <MessageSquare size={14} /> Two-Way Voice Assistant
+          </button>
+          <button
+            type="button"
+            className={`voice-tab-btn ${assistantTab === "checkin" ? "active" : ""}`}
+            onClick={() => setAssistantTab("checkin")}
+          >
+            <CheckCircle2 size={14} /> Structured Voice Check-In
           </button>
         </div>
 
         <div className="voice-modal-body">
-          {/* Audio Visualizer & Mic Button */}
-          <div className="voice-record-stage">
-            <button
-              className={`mic-pulsing-btn ${isListening ? "listening" : ""}`}
-              onClick={isListening ? stopListening : startListening}
-              title={isListening ? "Stop Recording" : "Start Voice Input"}
-              type="button"
-            >
-              {isListening ? <MicOff size={32} /> : <Mic size={32} />}
-            </button>
+          {/* Capability & Permission Notice */}
+          <div className="voice-capability-strip">
+            <span>
+              Speech Recognition: <strong>{capabilities.hasRecognition ? "Supported (Tap-to-Speak)" : "Unavailable — Text Fallback Active"}</strong>
+            </span>
+            <span>
+              Voice Playback: <strong>{capabilities.hasSynthesis ? "Supported" : "Text Only"}</strong>
+            </span>
+          </div>
 
-            {/* Equalizer Frequency Bars */}
-            <div className="audio-visualizer-container" title={isListening ? "Recording audio stream" : "Microphone idle"}>
-              {[12, 24, 38, 18, 30, 42, 26, 34, 20, 16, 28, 14].map((h, i) => (
+          {/* Audio Visualizer & Mic Stage */}
+          <div className="voice-record-stage">
+            <div className="mic-controls-cluster">
+              <button
+                className={`mic-pulsing-btn ${isListening ? "listening" : ""}`}
+                onClick={isListening ? stopListening : startListening}
+                title={isListening ? "Stop Recording" : "Tap to Speak"}
+                type="button"
+                disabled={!capabilities.hasRecognition}
+              >
+                {isListening ? <MicOff size={24} /> : <Mic size={24} />}
+              </button>
+
+              {isSpeaking && (
+                <button
+                  type="button"
+                  className="secondary-button small-btn"
+                  onClick={handleStopSpeaking}
+                  title="Stop / interrupt assistant speech"
+                >
+                  <Square size={12} /> Stop Speaking
+                </button>
+              )}
+            </div>
+
+            <div className="audio-visualizer-container" title={isListening ? "Listening" : "Idle"}>
+              {[12, 22, 34, 18, 28, 38, 24, 30, 18, 14, 24, 12].map((h, i) => (
                 <div
                   key={i}
-                  className={`audio-bar ${isListening ? "active" : ""}`}
+                  className={`audio-bar ${isListening || isSpeaking ? "active" : ""}`}
                   style={{
-                    height: isListening ? `${h}px` : "6px",
-                    animationDelay: `${(i % 5) * 0.15}s`,
+                    height: isListening || isSpeaking ? `${h}px` : "5px",
+                    animationDelay: `${(i % 5) * 0.14}s`,
                   }}
                 />
               ))}
             </div>
 
             <span className="mic-status-label">
-              {isListening ? "Listening... Speak your recovery metrics (Click to stop)" : "Click the microphone or choose a sample phrase below"}
+              {isListening
+                ? "Listening... Tap microphone again to finish."
+                : isSpeaking
+                ? "Speaking response... Tap 'Stop Speaking' to interrupt."
+                : "User-initiated tap-to-speak (no always-on background recording)."}
             </span>
           </div>
 
-          {/* Quick Click Sample Phrases */}
+          {statusMessage && <div className="voice-status-callout">{statusMessage}</div>}
+
+          {/* Quick Sample Phrases */}
           <div className="quick-phrases-wrap">
-            <span style={{ fontSize: "0.8rem", color: "var(--text-secondary, #94a3b8)", fontWeight: 600 }}>
-              Quick Spoken Phrases:
-            </span>
+            <span className="subtext" style={{ fontWeight: 600 }}>Try saying or clicking:</span>
             <div className="quick-phrase-chips">
               {samplePhrases.map((phrase, idx) => (
                 <button
@@ -213,243 +425,295 @@ export function VoiceCheckInModal({ isOpen, onClose, onSaveCheckIn }) {
                   type="button"
                   className="phrase-chip"
                   onClick={() => {
-                    setTranscript(phrase);
-                    handleParseTranscript(phrase);
+                    if (assistantTab === "conversation") {
+                      handleSendConversation(phrase);
+                    } else {
+                      setTranscript(phrase);
+                      handleParseTranscript(phrase);
+                    }
                   }}
                 >
-                  "{phrase.slice(0, 40)}..."
+                  "{phrase.length > 44 ? `${phrase.slice(0, 44)}...` : phrase}"
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Transcript Box */}
-          <div className="transcript-box-wrap">
-            <label htmlFor="transcript-input" style={{ fontSize: "0.85rem", color: "var(--text-secondary, #94a3b8)", marginBottom: "4px", display: "block" }}>
-              Voice Transcript (Spoken or Typed):
-            </label>
-            <textarea
-              id="transcript-input"
-              className="transcript-textarea"
-              rows={3}
-              value={transcript}
-              onChange={(e) => setTranscript(e.target.value)}
-              placeholder="e.g. 'I slept 5 hours, skipped breakfast, trained football for 90 minutes, and my fatigue is 8'"
-            />
-            <div className="transcript-actions" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px" }}>
-              <button
-                type="button"
-                className="secondary-button small-btn"
-                onClick={() => handleParseTranscript(transcript)}
-                disabled={parsing || !transcript.trim()}
+          {assistantTab === "conversation" ? (
+            <div className="voice-conversation-panel">
+              <div className="voice-conv-history">
+                {conversation.map((turn) => (
+                  <div key={turn.id} className={`voice-turn-row ${turn.role}`}>
+                    <div className={`voice-turn-bubble ${turn.role} ${turn.isEmergency ? "emergency" : ""}`}>
+                      <div style={{ whiteSpace: "pre-wrap" }}>{turn.text}</div>
+
+                      {turn.role === "assistant" && capabilities.hasSynthesis && (
+                        <div className="voice-turn-actions">
+                          <button
+                            type="button"
+                            className="copy-bubble-btn"
+                            onClick={() => speakResponse(turn.text, turn.language)}
+                            title="Replay voice response"
+                          >
+                            <Volume2 size={12} /> Listen
+                          </button>
+                          {turn.provider && <small>{turn.provider}</small>}
+                        </div>
+                      )}
+
+                      {turn.pendingAction?.type === "CREATE_REMINDER" && (
+                        <div className="inline-reminder-confirm-box">
+                          <div>
+                            <strong>{turn.pendingAction.title}</strong>
+                            <small>{turn.pendingAction.timeLabel}</small>
+                          </div>
+                          {turn.reminderConfirmed ? (
+                            <span className="status-pill active">
+                              <CheckCircle2 size={12} /> Reminder Saved
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="primary-button small-btn"
+                              disabled={savingRemId === turn.id}
+                              onClick={() => handleConfirmReminder(turn.id, turn.pendingAction)}
+                            >
+                              <BellPlus size={12} />
+                              {savingRemId === turn.id ? "Saving..." : "Confirm Reminder"}
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {turn.followUpSuggestions?.length > 0 && (
+                        <div className="followup-chips-row">
+                          {turn.followUpSuggestions.map((s, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              className="followup-chip-btn"
+                              onClick={() => handleSendConversation(s)}
+                              disabled={chatLoading}
+                            >
+                              {s}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {chatLoading && <div className="subtext">Thinking...</div>}
+                <div ref={convEndRef} />
+              </div>
+
+              <form
+                className="voice-conv-input-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSendConversation();
+                }}
               >
-                {parsing ? <RefreshCw className="spin" size={14} /> : <Sparkles size={14} />}
-                Extract Parameters
-              </button>
-              {parsedData?.spokenSummary && (
+                <input
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder="Type or speak your question in your preferred language..."
+                  disabled={chatLoading}
+                />
                 <button
-                  type="button"
-                  className="secondary-button small-btn"
-                  onClick={() => speakSummary(parsedData.spokenSummary)}
-                  title="Play audio feedback"
+                  type="submit"
+                  className="primary-button small-btn"
+                  disabled={chatLoading || !chatInput.trim()}
                 >
-                  <Volume2 size={14} className={isSpeaking ? "pulse icon-gold" : ""} />
-                  {isSpeaking ? "Speaking..." : "Listen Summary"}
+                  <Send size={13} /> Send
                 </button>
-              )}
+              </form>
             </div>
-          </div>
-
-          {statusMessage && <div className="status-callout" style={{ padding: "8px 12px", background: "rgba(16, 185, 129, 0.1)", borderRadius: "8px", fontSize: "0.85rem", color: "#10b981", border: "1px solid rgba(16, 185, 129, 0.2)" }}>{statusMessage}</div>}
-
-          {/* Structured Confirmation Review Screen */}
-          {parsedData && (
-            <div className="structured-review-card">
-              <div className="review-header">
-                <CheckCircle2 size={18} className="icon-green" />
-                <h4>Review Extracted Parameters Before Saving</h4>
-              </div>
-
-              {/* Extracted Entity Tag Badges */}
-              <div className="entity-chips-row">
-                {editableFields.sleepHours && (
-                  <span className="entity-chip sleep">
-                    <Moon size={12} /> Sleep: {editableFields.sleepHours} hrs
-                  </span>
-                )}
-                {editableFields.activityType && (
-                  <span className="entity-chip activity">
-                    <Activity size={12} /> {editableFields.activityType} ({editableFields.workoutDuration || 60}m)
-                  </span>
-                )}
-                {editableFields.perceivedIntensity && (
-                  <span className="entity-chip fatigue">
-                    <Flame size={12} /> Intensity: {editableFields.perceivedIntensity}/10
-                  </span>
-                )}
-                {editableFields.hydrationLiters && (
-                  <span className="entity-chip hydration">
-                    <Droplets size={12} /> Hydration: {editableFields.hydrationLiters}L
-                  </span>
-                )}
-                {editableFields.skippedMeals?.length > 0 && (
-                  <span className="entity-chip meals">
-                    Skipped: {editableFields.skippedMeals.join(", ")}
-                  </span>
-                )}
-                {editableFields.hasIllnessOrInjury && (
-                  <span className="entity-chip illness">
-                    <AlertTriangle size={12} /> Reported Sickness / Injury
-                  </span>
-                )}
-              </div>
-
-              {parsedData.ambiguous && parsedData.ambiguous.length > 0 && (
-                <div className="ambiguity-warning" style={{ background: "rgba(245, 158, 11, 0.15)", border: "1px solid #f59e0b", padding: "8px 12px", borderRadius: "8px", color: "#fde68a", fontSize: "0.85rem", display: "flex", gap: "8px", alignItems: "center" }}>
-                  <AlertCircle size={16} />
-                  <span>
-                    Ambiguous value detected: {parsedData.ambiguous.map((a) => a.field).join(", ")}. Please verify below.
-                  </span>
-                </div>
-              )}
-
-              <div className="review-grid">
-                <div className="field-group">
-                  <label>Sleep (Hours):</label>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="1"
-                    max="16"
-                    value={editableFields.sleepHours || ""}
-                    onChange={(e) => handleFieldChange("sleepHours", Number(e.target.value))}
-                  />
-                </div>
-
-                <div className="field-group">
-                  <label>Sport / Activity:</label>
-                  <input
-                    type="text"
-                    value={editableFields.activityType || ""}
-                    onChange={(e) => handleFieldChange("activityType", e.target.value)}
-                  />
-                </div>
-
-                <div className="field-group">
-                  <label>Duration (Minutes):</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="360"
-                    value={editableFields.workoutDuration || ""}
-                    onChange={(e) => handleFieldChange("workoutDuration", Number(e.target.value))}
-                  />
-                </div>
-
-                <div className="field-group">
-                  <label>Perceived Intensity (1-10 RPE):</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="10"
-                    value={editableFields.perceivedIntensity || 6}
-                    onChange={(e) => handleFieldChange("perceivedIntensity", Number(e.target.value))}
-                  />
-                </div>
-
-                <div className="field-group">
-                  <label>Fatigue (1-10):</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="10"
-                    value={editableFields.fatigue || ""}
-                    onChange={(e) => handleFieldChange("fatigue", Number(e.target.value))}
-                  />
-                </div>
-
-                <div className="field-group">
-                  <label>Soreness (1-10):</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="10"
-                    value={editableFields.soreness || ""}
-                    onChange={(e) => handleFieldChange("soreness", Number(e.target.value))}
-                  />
-                </div>
-
-                <div className="field-group">
-                  <label>Hydration (Liters):</label>
-                  <input
-                    type="number"
-                    step="0.25"
-                    min="0"
-                    max="10"
-                    value={editableFields.hydrationLiters || 2.5}
-                    onChange={(e) => handleFieldChange("hydrationLiters", Number(e.target.value))}
-                  />
-                </div>
-
-                <div className="field-group">
-                  <label>Post-Workout Replenishment:</label>
-                  <select
-                    value={editableFields.postWorkoutFueling ? "yes" : "no"}
-                    onChange={(e) => handleFieldChange("postWorkoutFueling", e.target.value === "yes")}
+          ) : (
+            <>
+              {/* Transcript Box for Structured Check-In */}
+              <div className="transcript-box-wrap">
+                <label htmlFor="transcript-input" style={{ marginBottom: "4px", display: "block" }}>
+                  Voice Transcript (Spoken or Typed):
+                </label>
+                <textarea
+                  id="transcript-input"
+                  className="transcript-textarea"
+                  rows={3}
+                  value={transcript}
+                  onChange={(e) => setTranscript(e.target.value)}
+                  placeholder="e.g. 'I slept 5 hours, skipped breakfast, trained football for 90 minutes, and my fatigue is 8'"
+                />
+                <div className="transcript-actions" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px", gap: "8px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="secondary-button small-btn"
+                    onClick={() => handleParseTranscript(transcript)}
+                    disabled={parsing || !transcript.trim()}
                   >
-                    <option value="yes">Yes (Replenished carbs/protein)</option>
-                    <option value="no">No (Skipped replenishment)</option>
-                  </select>
+                    {parsing ? <RefreshCw className="spin" size={14} /> : <Sparkles size={14} />}
+                    Extract Parameters
+                  </button>
+                  {parsedData?.spokenSummary && (
+                    <button
+                      type="button"
+                      className="secondary-button small-btn"
+                      onClick={() => speakResponse(parsedData.spokenSummary, "en")}
+                    >
+                      <Volume2 size={14} />
+                      Listen Summary
+                    </button>
+                  )}
                 </div>
-
-                <div className="field-group full-width">
-                  <label>Skipped Meals Logged:</label>
-                  <div className="skipped-tags-selector" style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "4px" }}>
-                    {["Breakfast", "Lunch", "Dinner", "Snacks"].map((meal) => {
-                      const isSelected = editableFields.skippedMeals?.includes(meal);
-                      return (
-                        <button
-                          key={meal}
-                          type="button"
-                          className={`pill-toggle ${isSelected ? "selected" : ""}`}
-                          onClick={() => {
-                            const current = editableFields.skippedMeals || [];
-                            const updated = isSelected
-                              ? current.filter((m) => m !== meal)
-                              : [...current, meal];
-                            handleFieldChange("skippedMeals", updated);
-                          }}
-                        >
-                          {isSelected ? `✓ ${meal} Skipped` : `+ ${meal}`}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {editableFields.hasIllnessOrInjury && (
-                  <div className="field-group full-width" style={{ background: "rgba(239, 68, 68, 0.1)", border: "1px solid rgba(239, 68, 68, 0.3)", padding: "10px", borderRadius: "8px" }}>
-                    <label style={{ color: "#fca5a5" }}>Illness or Injury Details:</label>
-                    <input
-                      type="text"
-                      value={editableFields.illnessDetails || editableFields.injuryDetails || "Active concern"}
-                      onChange={(e) => handleFieldChange("illnessDetails", e.target.value)}
-                      placeholder="e.g. Mild fever / hamstring tightness"
-                    />
-                  </div>
-                )}
               </div>
 
-              <div className="modal-actions-footer">
-                <button type="button" className="secondary-button" onClick={onClose}>
-                  Cancel
-                </button>
-                <button type="button" className="primary-button confirm-btn" onClick={handleConfirmAndSave}>
-                  <CheckCircle2 size={16} />
-                  Confirm & Save Check-In
-                </button>
-              </div>
-            </div>
+              {parsedData && (
+                <div className="structured-review-card">
+                  <div className="review-header">
+                    <CheckCircle2 size={18} className="icon-green" />
+                    <h4>Review Extracted Parameters Before Saving</h4>
+                  </div>
+
+                  <div className="entity-chips-row">
+                    {editableFields.sleepHours && (
+                      <span className="entity-chip sleep">
+                        <Moon size={12} /> Sleep: {editableFields.sleepHours} hrs
+                      </span>
+                    )}
+                    {editableFields.activityType && (
+                      <span className="entity-chip activity">
+                        <Activity size={12} /> {editableFields.activityType} ({editableFields.workoutDuration || 60}m)
+                      </span>
+                    )}
+                    {editableFields.perceivedIntensity && (
+                      <span className="entity-chip fatigue">
+                        <Flame size={12} /> Intensity: {editableFields.perceivedIntensity}/10
+                      </span>
+                    )}
+                    {editableFields.hydrationLiters && (
+                      <span className="entity-chip hydration">
+                        <Droplets size={12} /> Hydration: {editableFields.hydrationLiters}L
+                      </span>
+                    )}
+                    {editableFields.hasIllnessOrInjury && (
+                      <span className="entity-chip illness">
+                        <AlertTriangle size={12} /> Reported Sickness / Injury
+                      </span>
+                    )}
+                  </div>
+
+                  {parsedData.ambiguous && parsedData.ambiguous.length > 0 && (
+                    <div className="ambiguity-warning">
+                      <AlertCircle size={16} />
+                      <span>
+                        Ambiguous value detected: {parsedData.ambiguous.map((a) => a.field).join(", ")}. Please verify below.
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="review-grid">
+                    <div className="field-group">
+                      <label>Sleep (Hours):</label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min="1"
+                        max="16"
+                        value={editableFields.sleepHours || ""}
+                        onChange={(e) => handleFieldChange("sleepHours", Number(e.target.value))}
+                      />
+                    </div>
+
+                    <div className="field-group">
+                      <label>Sport / Activity:</label>
+                      <input
+                        type="text"
+                        value={editableFields.activityType || ""}
+                        onChange={(e) => handleFieldChange("activityType", e.target.value)}
+                      />
+                    </div>
+
+                    <div className="field-group">
+                      <label>Duration (Minutes):</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="360"
+                        value={editableFields.workoutDuration || ""}
+                        onChange={(e) => handleFieldChange("workoutDuration", Number(e.target.value))}
+                      />
+                    </div>
+
+                    <div className="field-group">
+                      <label>Perceived Intensity (1-10 RPE):</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="10"
+                        value={editableFields.perceivedIntensity || 6}
+                        onChange={(e) => handleFieldChange("perceivedIntensity", Number(e.target.value))}
+                      />
+                    </div>
+
+                    <div className="field-group">
+                      <label>Fatigue (1-10):</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="10"
+                        value={editableFields.fatigue || ""}
+                        onChange={(e) => handleFieldChange("fatigue", Number(e.target.value))}
+                      />
+                    </div>
+
+                    <div className="field-group">
+                      <label>Soreness (1-10):</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="10"
+                        value={editableFields.soreness || ""}
+                        onChange={(e) => handleFieldChange("soreness", Number(e.target.value))}
+                      />
+                    </div>
+
+                    <div className="field-group">
+                      <label>Hydration (Liters):</label>
+                      <input
+                        type="number"
+                        step="0.25"
+                        min="0"
+                        max="10"
+                        value={editableFields.hydrationLiters || 2.5}
+                        onChange={(e) => handleFieldChange("hydrationLiters", Number(e.target.value))}
+                      />
+                    </div>
+
+                    <div className="field-group">
+                      <label>Post-Workout Replenishment:</label>
+                      <select
+                        value={editableFields.postWorkoutFueling ? "yes" : "no"}
+                        onChange={(e) => handleFieldChange("postWorkoutFueling", e.target.value === "yes")}
+                      >
+                        <option value="yes">Yes (Replenished carbs/protein)</option>
+                        <option value="no">No (Skipped replenishment)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="modal-actions-footer">
+                    <button type="button" className="secondary-button" onClick={onClose}>
+                      Cancel
+                    </button>
+                    <button type="button" className="primary-button confirm-btn" onClick={handleConfirmAndSave}>
+                      <CheckCircle2 size={16} />
+                      Confirm & Save Check-In
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>

@@ -22,6 +22,7 @@ const UserSchema = new mongoose.Schema(
     consentGranted: { type: Boolean, default: false },
     consentTimestamp: { type: Date },
     consentScopes: [{ type: String }],
+    preferences: { type: mongoose.Schema.Types.Mixed, default: {} },
   },
   { timestamps: true }
 );

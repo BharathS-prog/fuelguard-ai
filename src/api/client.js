@@ -104,8 +104,24 @@ export const api = {
   getWearableProviders: () => apiRequest("/wearables/providers"),
 
   // AI & Voice
-  chatAI: (message, history = []) => apiRequest("/ai/chat", { method: "POST", body: { message, history } }),
+  chatAI: (message, history = [], options = {}) =>
+    apiRequest("/ai/chat", {
+      method: "POST",
+      body: {
+        message,
+        history,
+        preferredLanguage: options.preferredLanguage || "en",
+        mode: options.mode || "chat",
+      },
+    }),
+  getSupportedLanguages: () => apiRequest("/ai/languages"),
   parseVoice: (transcript) => apiRequest("/voice/parse", { method: "POST", body: { transcript } }),
+
+  // Preferences & Reminders
+  getPreferences: () => apiRequest("/preferences"),
+  updatePreferences: (prefs) => apiRequest("/preferences", { method: "PUT", body: prefs }),
+  createReminder: (reminder) => apiRequest("/preferences/reminders", { method: "POST", body: reminder }),
+  deleteReminder: (id) => apiRequest(`/preferences/reminders/${id}`, { method: "DELETE" }),
 
   // Professional
   getProfessionalRoster: () => apiRequest("/professional/roster"),

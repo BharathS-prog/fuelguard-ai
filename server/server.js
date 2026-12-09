@@ -33,6 +33,7 @@ const privacyRoutes = require("./routes/privacyRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const mlRoutes = require("./routes/mlRoutes");
+const preferencesRoutes = require("./routes/preferencesRoutes");
 const {
   router: wokwiRouter,
   setWebSocketServer,
@@ -128,6 +129,7 @@ app.use("/api/privacy", privacyRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/ml", mlRoutes);
+app.use("/api/preferences", preferencesRoutes);
 
 // Error handling middleware
 app.use(notFoundHandler);

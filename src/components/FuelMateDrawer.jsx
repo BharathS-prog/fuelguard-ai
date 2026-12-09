@@ -6,194 +6,104 @@ import {
   X,
   Trash2,
   ShieldCheck,
-  Flame,
   Zap,
-  Droplets,
-  Activity,
-  HeartPulse,
   Copy,
   Check,
-  MessageSquare,
   Mic,
   MicOff,
+  Volume2,
+  Square,
+  BellPlus,
+  Globe,
 } from "lucide-react";
 import { api } from "../api/client";
+import { LANGUAGE_OPTIONS, getLanguageMeta } from "../services/preferencesService";
+import { createSpeechRecognizer, speakText, stopSpeaking } from "../services/voiceService";
 
-/**
- * Deterministic sports science fallback engine:
- * Guarantees FuelMate AI ALWAYS provides immediate, high-value, evidence-based guidance
- * even during network dips, offline simulation, or local rate limit pauses.
- */
-function generateDeterministicSportsGuidance(userQuery, context = {}) {
-  const query = userQuery.toLowerCase();
-  const checkIn = context.latestCheckIn;
-  const risk = context.latestRisk;
-
-  // 1. Recovery Score & Explanation
-  if (query.includes("recovery") || query.includes("score") || query.includes("explain") || query.includes("risk")) {
-    const scoreVal = risk?.score !== undefined ? risk.score : 15;
-    const bandName = risk?.bandName || "Optimal Recovery";
-    return {
-      text: `📊 **FuelGuard Recovery Analysis (${scoreVal}/100 - ${bandName}):**\n\n` +
-        `• **Energy Balance:** ${checkIn?.skippedMeals?.length ? `Detected ${checkIn.skippedMeals.length} skipped meal(s). Regular fueling cadence is vital to prevent glycogen depletion.` : "Nutritional regularity is maintained across scheduled meals."}\n` +
-        `• **Sleep Architecture:** ${checkIn?.sleepHours ? `${checkIn.sleepHours} hours recorded (Target: 8.0h).` : "Baseline sleep targets: 7.5 - 9.0 hours of restorative non-REM/REM rest."}\n` +
-        `• **Neuromuscular Load:** Current training stress score is balanced with adequate mitochondrial recovery intervals.\n\n` +
-        `💡 *Recommendation:* Prioritize 1.6-2.0g/kg protein intake today and ensure a 500ml electrolyte bolus before bed to support muscle protein synthesis.`,
-      provider: "FuelMate Biometrics Heuristics",
-    };
+function getWelcomeMessage(lang) {
+  if (lang === "ta") {
+    return "வணக்கம்! நான் FuelMate AI. உங்கள் உணவு நேரம், நீர்ச்சத்து (hydration), தூக்கம் மற்றும் recovery score குறித்து தமிழில் அல்லது ஆங்கிலத்தில் கேட்கலாம்.";
   }
-
-  // 2. Pre-Workout Fueling
-  if (query.includes("pre-workout") || query.includes("before") || query.includes("eat before") || query.includes("pre workout")) {
-    return {
-      text: `⚡ **Pre-Workout Fueling Protocol (1-4 Hours Prior):**\n\n` +
-        `• **3-4 Hours Out (Substantial Meal):**\n` +
-        `  - 2.0-3.0g carbohydrates/kg (e.g. rolled oats with sliced banana & honey, brown rice bowl with grilled chicken).\n` +
-        `  - Moderate lean protein (25-35g).\n` +
-        `  - Keep dietary fat & heavy fiber low (<10g) to prevent gastrointestinal distress.\n\n` +
-        `• **45-60 Minutes Out (Rapid Glycogen Primer):**\n` +
-        `  - 30-45g high-glycemic carbohydrates: Medjool dates, ripe banana, applesauce pouch, or sports chews.\n` +
-        `  - Hydration: 350-500ml water + 300mg sodium electrolyte tab to optimize plasma volume.`,
-      provider: "FuelMate Sports Nutrition Protocol",
-    };
-  }
-
-  // 3. Post-Workout Replenishment
-  if (query.includes("post-workout") || query.includes("post workout") || query.includes("after") || query.includes("window")) {
-    return {
-      text: `🥗 **Post-Workout Recovery & Glycogen Synthesis (0-60 Min Window):**\n\n` +
-        `• **Carbohydrate-to-Protein Ratio:** 3:1 to 4:1 for endurance/field athletes; 2:1 for strength training.\n` +
-        `• **Target Portions:**\n` +
-        `  - **Protein:** 25-40g high-biological-value protein (Whey isolate or Pea/Soy isolate) containing at least 2.7g Leucine to trigger mTOR phosphorylation.\n` +
-        `  - **Carbohydrates:** 0.8-1.2g/kg (e.g. fruit smoothie with dextrose/maltodextrin, rice cakes, Greek yogurt with berries).\n` +
-        `• **Cellular Rehydration:** Consume 125-150% of body fluid lost during the session over the subsequent 2-4 hours.`,
-      provider: "FuelMate Sports Nutrition Protocol",
-    };
-  }
-
-  // 4. Hydration & Fluid Balance
-  if (query.includes("water") || query.includes("hydration") || query.includes("drink") || query.includes("electrolyte") || query.includes("cramp")) {
-    return {
-      text: `💧 **Precision Hydration & Fluid Replacement Strategy:**\n\n` +
-        `• **Daily Baseline:** 35-40ml fluid per kg bodyweight (approx 2.8 - 3.5 Liters for active athletes).\n` +
-        `• **During High-Intensity Sessions:** 400-800ml per hour containing 400-700mg sodium/L when sweat rate is elevated.\n` +
-        `• **Cramp Mitigation:** Cramping is frequently driven by neuromuscular fatigue combined with sodium/chloride depletion rather than simple water deficit. Add isotonic electrolyte tablets during training exceeding 60 minutes.\n` +
-        `• **Morning Hydration Test:** Urine color should resemble pale straw (Armstrong Scale 1-3).`,
-      provider: "FuelMate Hydration Specialist",
-    };
-  }
-
-  // 5. Soreness, DOMS & Deloading
-  if (query.includes("sore") || query.includes("soreness") || query.includes("doms") || query.includes("pain") || query.includes("deload")) {
-    return {
-      text: `🧊 **DOMS & Muscle Recovery Acceleration Guide:**\n\n` +
-        `• **Active Flush:** 20-30 minutes of low-intensity concentric cycling or brisk walking (Zone 1) promotes microvascular blood flow and metabolite clearance without additional eccentric micro-trauma.\n` +
-        `• **Nutritional Support:**\n` +
-        `  - Tart cherry juice or blueberry concentrate (rich in anthocyanins to attenuate secondary inflammatory cascades).\n` +
-        `  - 400mg Magnesium Glycinate taken 45 minutes before sleep to facilitate neuromuscular relaxation.\n` +
-        `• **Sleep Extension:** 90% of human growth hormone (HGH) release occurs during Stage 3/4 slow-wave sleep. Target 8+ hours.`,
-      provider: "FuelMate Recovery Science",
-    };
-  }
-
-  // 6. Macro Calculator / General Nutrition
-  if (query.includes("macro") || query.includes("calorie") || query.includes("protein") || query.includes("diet") || query.includes("carb")) {
-    return {
-      text: `🥩 **Macronutrient Architecture for Competitive Athletes:**\n\n` +
-        `• **Protein Distribution:** 1.6 - 2.2 g/kg/day divided into 4-5 meals spaced 3-4 hours apart (approx 0.35-0.40g/kg per meal).\n` +
-        `• **Carbohydrate Fueling:**\n` +
-        `  - Light/Recovery days: 3-5 g/kg\n` +
-        `  - Moderate training (1h/day): 5-7 g/kg\n` +
-        `  - High endurance/double sessions (2-3h/day): 8-10 g/kg\n` +
-        `• **Healthy Dietary Fats:** 20-30% of total caloric intake, emphasizing Omega-3 EPA/DHA (wild salmon, chia seeds, walnuts) to modulate cellular membrane fluidity.`,
-      provider: "FuelMate Nutrition Architecture",
-    };
-  }
-
-  // Default intelligent athletic assistant response
-  return {
-    text: `⚡ **FuelMate Athletic Intelligence Insight:**\n\n` +
-      `Regarding *"${userQuery.trim()}"*:\n\n` +
-      `In high-performance athletics, fueling and recovery work synergistically with your training volume. Every training stimulus requires proportional energy availability (EA > 45 kcal/kg FFM/day) to prevent REDs (Relative Energy Deficiency in Sport).\n\n` +
-      `• Maintain regular nutrient timing around your hardest workouts.\n` +
-      `• Keep resting heart rate and sleep consistency steady.\n` +
-      `• Feel free to ask specifically about **pre-workout meals**, **hydration targets**, **DOMS recovery**, or **explaining your risk score**!`,
-    provider: "FuelMate Core Assistant",
-  };
+  return "Hello! I am FuelMate AI. Ask me about your recovery score, meal timing, hydration, sleep, or ask me to set a reminder.";
 }
 
-export function FuelMateDrawer({ isOpen, onClose, currentContext }) {
+function getQuickQuestions(lang) {
+  if (lang === "ta") {
+    return [
+      { label: "Recovery நிலை", query: "என் recovery நிலை என்ன?" },
+      { label: "பயிற்சிக்குப் பின் உணவு", query: "பயிற்சிக்குப் பிறகு என்ன சாப்பிடலாம்?" },
+      { label: "தண்ணீர் நினைவூட்டல்", query: "பயிற்சிக்குப் பிறகு தண்ணீர் குடிக்க நினைவூட்டு" },
+      { label: "5 மணி நேர தூக்கம்", query: "நேற்று 5 மணி நேரம் மட்டுமே தூங்கினேன், இன்று பயிற்சி உள்ளது" },
+    ];
+  }
+  return [
+    { label: "Explain Recovery Score", query: "Show my recovery status" },
+    { label: "5h Sleep + Practice", query: "I slept only 5 hours yesterday and I have football practice today" },
+    { label: "Remind Hydration", query: "Remind me to drink water after training" },
+    { label: "Post-Workout Fuel", query: "What should I eat after training?" },
+  ];
+}
+
+export function FuelMateDrawer({
+  isOpen,
+  onClose,
+  currentContext = {},
+  preferences = {},
+  onUpdatePreferences,
+  onReminderCreated,
+}) {
+  const activeLang = preferences.preferredLanguage || "en";
   const [messages, setMessages] = useState([
     {
-      id: "initial-welcome",
+      id: "welcome-1",
       role: "assistant",
-      text: "👋 Hello! I am **FuelMate AI**, your dedicated 3D sports nutrition and recovery intelligence assistant.\n\nI can analyze your check-in metrics, optimize pre/post workout nutrient timing, calculate hydration targets, and prevent under-recovery.\n\n*Note: I provide evidence-based decision-support heuristics and do not provide medical diagnosis or clinical treatment.*",
-      provider: "FuelMate 3D Assistant",
+      text: getWelcomeMessage(activeLang),
+      provider: "FuelMate Sports AI",
+      providerMode: "ready",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     },
   ]);
+
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
   const [isListening, setIsListening] = useState(false);
-  const speechRef = useRef(null);
+  const [speakingMsgId, setSpeakingMsgId] = useState(null);
+  const [micStatus, setMicStatus] = useState("");
+  const [savingReminderId, setSavingReminderId] = useState(null);
   const messagesEndRef = useRef(null);
+  const recognitionRef = useRef(null);
 
   const toggleVoiceInput = () => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setInput((prev) => (prev ? prev : "Explain my recovery score and fueling cadence"));
-      return;
-    }
-
-    if (isListening) {
-      if (speechRef.current) {
-        speechRef.current.stop();
-      }
+    if (isListening && recognitionRef.current) {
+      recognitionRef.current.stop();
       setIsListening(false);
       return;
     }
 
-    try {
-      const recognition = new SpeechRecognition();
-      recognition.continuous = false;
-      recognition.interimResults = false;
-      recognition.lang = "en-US";
-
-      recognition.onstart = () => {
+    const langMeta = getLanguageMeta(activeLang);
+    const rec = createSpeechRecognizer({
+      lang: preferences.voiceRecognitionLang || langMeta.bcp47,
+      onStart: () => {
         setIsListening(true);
-      };
-
-      recognition.onresult = (event) => {
-        const spoken = event.results[0][0].transcript;
-        if (spoken) {
-          setInput(spoken);
-        }
-      };
-
-      recognition.onerror = () => {
+        setMicStatus("");
+      },
+      onInterim: (text) => setInput(text),
+      onError: (friendly) => {
         setIsListening(false);
-      };
+        setMicStatus(friendly);
+      },
+      onEnd: () => setIsListening(false),
+    });
 
-      recognition.onend = () => {
-        setIsListening(false);
-      };
-
-      speechRef.current = recognition;
-      recognition.start();
+    if (!rec) return;
+    recognitionRef.current = rec;
+    try {
+      rec.start();
     } catch {
       setIsListening(false);
     }
   };
-
-  const quickQuestions = [
-    { label: "📊 Explain My Score", query: "Explain my current recovery score and check-in metrics" },
-    { label: "⚡ Pre-Workout Fuel", query: "What should I eat 2 hours before a hard workout?" },
-    { label: "🥗 Post-Workout Window", query: "Best post-workout recovery meal and protein timing?" },
-    { label: "💧 Hydration Target", query: "How much water and electrolytes should I drink during training?" },
-    { label: "🥩 Macro Targets", query: "What are my ideal daily protein and carb macro targets?" },
-    { label: "🧊 Soreness & DOMS", query: "How to reduce severe muscle soreness and speed up recovery?" },
-  ];
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -202,13 +112,64 @@ export function FuelMateDrawer({ isOpen, onClose, currentContext }) {
   useEffect(() => {
     if (isOpen) {
       scrollToBottom();
+    } else {
+      stopSpeaking();
+      setSpeakingMsgId(null);
     }
   }, [messages, isOpen]);
 
   const handleCopyText = (id, text) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard?.writeText(text);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const handleSpeakMessage = (id, text, msgLang) => {
+    if (speakingMsgId === id) {
+      stopSpeaking();
+      setSpeakingMsgId(null);
+      return;
+    }
+    speakText(text, {
+      language: msgLang || activeLang,
+      voiceURI: preferences.ttsVoiceURI,
+      rate: preferences.ttsSpeed || 1.0,
+      onStart: () => setSpeakingMsgId(id),
+      onEnd: () => setSpeakingMsgId(null),
+      onError: () => setSpeakingMsgId(null),
+    });
+  };
+
+  const handleLanguageChange = (newLang) => {
+    const meta = getLanguageMeta(newLang);
+    onUpdatePreferences?.({
+      preferredLanguage: newLang,
+      voiceRecognitionLang: meta.bcp47,
+    });
+  };
+
+  const handleConfirmReminder = async (msgId, pendingAction) => {
+    if (!pendingAction) return;
+    setSavingReminderId(msgId);
+    try {
+      const res = await api.createReminder({
+        title: pendingAction.title,
+        timeLabel: pendingAction.timeLabel,
+        category: pendingAction.category,
+      });
+      if (res?.success) {
+        onReminderCreated?.(res.reminders);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === msgId ? { ...m, reminderConfirmed: true } : m
+          )
+        );
+      }
+    } catch (err) {
+      setMicStatus(`Could not save reminder: ${err.message}`);
+    } finally {
+      setSavingReminderId(null);
+    }
   };
 
   const handleSend = async (textToSend) => {
@@ -222,46 +183,49 @@ export function FuelMateDrawer({ isOpen, onClose, currentContext }) {
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     };
 
+    const historyPayload = messages
+      .filter((m) => m.id !== "welcome-1" && m.id !== "cleared-welcome")
+      .slice(-8)
+      .map((m) => ({ role: m.role, text: m.text }));
+
     setMessages((prev) => [...prev, userMessage]);
     setInput("");
     setLoading(true);
+    setMicStatus("");
 
     try {
-      const res = await api.chatAI(text.trim());
+      const res = await api.chatAI(text.trim(), historyPayload, {
+        preferredLanguage: activeLang,
+        mode: "chat",
+      });
       if (res && res.success && res.response) {
         const assistantMessage = {
           id: `resp-${Date.now()}`,
           role: "assistant",
           text: res.response.text,
+          language: res.response.language || activeLang,
           provider: res.response.provider || "FuelMate Sports AI",
+          providerMode: res.response.providerMode || "fallback",
+          providerError: res.response.providerError,
           isEmergency: res.response.isEmergency,
+          pendingAction: res.response.pendingAction || null,
+          followUpSuggestions: res.response.followUpSuggestions || [],
           timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         };
         setMessages((prev) => [...prev, assistantMessage]);
       } else {
-        // Fallback gracefully to high-yield local sports science heuristics
-        const fallback = generateDeterministicSportsGuidance(text.trim(), currentContext);
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `resp-${Date.now()}`,
-            role: "assistant",
-            text: fallback.text,
-            provider: fallback.provider,
-            timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          },
-        ]);
+        throw new Error("Empty response from FuelMate AI endpoint.");
       }
-    } catch {
-      // In case of any network pause, return instant deterministic sports science answer
-      const fallback = generateDeterministicSportsGuidance(text.trim(), currentContext);
+    } catch (err) {
       setMessages((prev) => [
         ...prev,
         {
-          id: `resp-${Date.now()}`,
+          id: `err-${Date.now()}`,
           role: "assistant",
-          text: fallback.text,
-          provider: fallback.provider,
+          text: `Unable to reach FuelMate backend (${err.message}). Please ensure the server on port 3001 is running and retry.`,
+          provider: "Connection Error",
+          providerMode: "error",
+          isError: true,
           timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         },
       ]);
@@ -271,18 +235,23 @@ export function FuelMateDrawer({ isOpen, onClose, currentContext }) {
   };
 
   const handleClearHistory = () => {
+    stopSpeaking();
+    setSpeakingMsgId(null);
     setMessages([
       {
         id: "cleared-welcome",
         role: "assistant",
-        text: "👋 Conversation refreshed. How can I assist with your athletic fueling or recovery today?",
-        provider: "FuelMate 3D Assistant",
+        text: getWelcomeMessage(activeLang),
+        provider: "FuelMate Sports AI",
+        providerMode: "ready",
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       },
     ]);
   };
 
   if (!isOpen) return null;
+
+  const quickQuestions = getQuickQuestions(activeLang);
 
   return (
     <div
@@ -293,33 +262,48 @@ export function FuelMateDrawer({ isOpen, onClose, currentContext }) {
       onClick={onClose}
     >
       <div className="fuelmate-drawer-panel" onClick={(e) => e.stopPropagation()}>
-        {/* Holographic 3D Header */}
         <div className="drawer-header-3d">
           <div className="drawer-title-group">
             <div className="holographic-orb-avatar">
               <div className="orb-core">
-                <Bot size={22} className="orb-bot-icon" />
+                <Bot size={18} className="orb-bot-icon" />
               </div>
               <span className="live-status-pulse"></span>
             </div>
             <div>
               <div className="title-row-ai">
                 <h3>FuelMate AI</h3>
-                <span className="ai-badge-pill">3D ACTIVE</span>
+                <span className="ai-badge-pill">MULTILINGUAL</span>
               </div>
               <span className="drawer-subtitle">
-                Sports Nutrition &bull; Recovery Science &bull; Energy Balance
+                Sports Nutrition &bull; Recovery Science &bull; Context-Aware
               </span>
             </div>
           </div>
+
           <div className="drawer-header-actions">
+            <div className="drawer-lang-select-wrap" title="Preferred response language">
+              <Globe size={13} className="icon-blue" />
+              <select
+                aria-label="FuelMate response language"
+                value={activeLang}
+                onChange={(e) => handleLanguageChange(e.target.value)}
+                className="drawer-lang-select"
+              >
+                {LANGUAGE_OPTIONS.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.nativeName} ({l.name})
+                  </option>
+                ))}
+              </select>
+            </div>
             <button
               className="icon-action-btn-3d"
               onClick={handleClearHistory}
               title="Clear conversation history"
               aria-label="Clear chat history"
             >
-              <Trash2 size={16} />
+              <Trash2 size={14} />
             </button>
             <button
               className="icon-action-btn-3d close"
@@ -327,12 +311,11 @@ export function FuelMateDrawer({ isOpen, onClose, currentContext }) {
               title="Close assistant"
               aria-label="Close assistant drawer"
             >
-              <X size={18} />
+              <X size={16} />
             </button>
           </div>
         </div>
 
-        {/* Quick Action Chips Bar */}
         <div className="quick-prompts-bar-3d">
           <div className="quick-chips-scroll">
             {quickQuestions.map((item, idx) => (
@@ -342,51 +325,106 @@ export function FuelMateDrawer({ isOpen, onClose, currentContext }) {
                 onClick={() => handleSend(item.query)}
                 disabled={loading}
               >
-                <Sparkles size={13} className="chip-sparkle" />
+                <Sparkles size={12} className="chip-sparkle" />
                 <span>{item.label}</span>
               </button>
             ))}
           </div>
         </div>
 
-        {/* Messages Stream Area */}
         <div className="drawer-messages-area-3d">
           {messages.map((m) => (
             <div key={m.id} className={`chat-message-row ${m.role}`}>
               {m.role === "assistant" && (
                 <div className="msg-avatar-badge-3d">
-                  <Bot size={15} />
+                  <Bot size={14} />
                 </div>
               )}
               <div
                 className={`chat-bubble-3d ${m.role} ${
                   m.isEmergency ? "emergency-bubble-3d" : ""
-                }`}
+                } ${m.isError ? "error-bubble-3d" : ""}`}
               >
                 {m.role === "assistant" && (
                   <div className="chat-bubble-meta-3d">
                     <span className="assistant-provider-tag-3d">
-                      <Zap size={11} /> {m.provider}
+                      <Zap size={10} /> {m.provider}
                     </span>
                     <div className="bubble-actions-group">
                       <span className="bubble-time">{m.timestamp}</span>
                       <button
+                        type="button"
+                        className="copy-bubble-btn"
+                        onClick={() => handleSpeakMessage(m.id, m.text, m.language)}
+                        title={speakingMsgId === m.id ? "Stop voice playback" : "Listen to response"}
+                        aria-label={speakingMsgId === m.id ? "Stop speaking" : "Listen"}
+                      >
+                        {speakingMsgId === m.id ? <Square size={11} /> : <Volume2 size={11} />}
+                      </button>
+                      <button
+                        type="button"
                         className="copy-bubble-btn"
                         onClick={() => handleCopyText(m.id, m.text)}
                         title="Copy message"
+                        aria-label="Copy message"
                       >
                         {copiedId === m.id ? (
-                          <Check size={12} className="icon-green" />
+                          <Check size={11} className="icon-green" />
                         ) : (
-                          <Copy size={12} />
+                          <Copy size={11} />
                         )}
                       </button>
                     </div>
                   </div>
                 )}
+
                 <div className="chat-bubble-text-3d" style={{ whiteSpace: "pre-wrap" }}>
                   {m.text}
                 </div>
+
+                {m.providerError && (
+                  <div className="provider-notice-note">{m.providerError}</div>
+                )}
+
+                {m.pendingAction?.type === "CREATE_REMINDER" && (
+                  <div className="inline-reminder-confirm-box">
+                    <div>
+                      <strong>{m.pendingAction.title}</strong>
+                      <small>{m.pendingAction.timeLabel}</small>
+                    </div>
+                    {m.reminderConfirmed ? (
+                      <span className="status-pill active">
+                        <Check size={12} /> Saved
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="primary-button small-btn"
+                        disabled={savingReminderId === m.id}
+                        onClick={() => handleConfirmReminder(m.id, m.pendingAction)}
+                      >
+                        <BellPlus size={12} />
+                        {savingReminderId === m.id ? "Saving..." : "Confirm Reminder"}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {m.followUpSuggestions?.length > 0 && (
+                  <div className="followup-chips-row">
+                    {m.followUpSuggestions.map((s, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        className="followup-chip-btn"
+                        onClick={() => handleSend(s)}
+                        disabled={loading}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           ))}
@@ -394,7 +432,7 @@ export function FuelMateDrawer({ isOpen, onClose, currentContext }) {
           {loading && (
             <div className="chat-message-row assistant">
               <div className="msg-avatar-badge-3d">
-                <Bot size={15} />
+                <Bot size={14} />
               </div>
               <div className="chat-bubble-3d assistant typing-bubble-3d">
                 <div className="typing-dot-wave">
@@ -402,15 +440,15 @@ export function FuelMateDrawer({ isOpen, onClose, currentContext }) {
                   <span></span>
                   <span></span>
                 </div>
-                <span className="typing-text">Analyzing sports nutrition protocols...</span>
+                <span className="typing-text">FuelMate AI is thinking...</span>
               </div>
             </div>
           )}
           <div ref={messagesEndRef} />
         </div>
 
-        {/* 3D Elevated Input Footer */}
         <div className="drawer-input-footer-3d">
+          {micStatus && <div className="mic-inline-warning">{micStatus}</div>}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -420,7 +458,11 @@ export function FuelMateDrawer({ isOpen, onClose, currentContext }) {
           >
             <input
               type="text"
-              placeholder="Ask FuelMate about meals, protein timing, hydration..."
+              placeholder={
+                activeLang === "ta"
+                  ? "உணவு, நீர்ச்சத்து, தூக்கம் குறித்து தமிழில் கேளுங்கள்..."
+                  : "Ask FuelMate about meals, hydration, sleep, or reminders..."
+              }
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={loading}
@@ -434,7 +476,7 @@ export function FuelMateDrawer({ isOpen, onClose, currentContext }) {
               disabled={loading}
               aria-label="Voice input"
             >
-              {isListening ? <MicOff size={16} style={{ color: "#ef4444" }} /> : <Mic size={16} />}
+              {isListening ? <MicOff size={15} /> : <Mic size={15} />}
             </button>
             <button
               type="submit"
@@ -442,14 +484,14 @@ export function FuelMateDrawer({ isOpen, onClose, currentContext }) {
               disabled={loading || !input.trim()}
               aria-label="Send query"
             >
-              <Send size={16} />
+              <Send size={15} />
             </button>
           </form>
 
           <div className="drawer-disclaimer-row-3d">
-            <ShieldCheck size={13} className="icon-emerald" />
+            <ShieldCheck size={12} className="icon-emerald" />
             <span>
-              Decision-support prototype. Non-diagnostic. Grounded in authorized check-in biometrics.
+              Decision-support prototype. Non-diagnostic. Grounded in authorized check-in data.
             </span>
           </div>
         </div>

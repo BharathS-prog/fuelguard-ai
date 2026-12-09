@@ -1,214 +1,359 @@
 /**
- * FuelGuard AI - FuelMate Conversational AI Assistant
- * Provides sports nutrition, recovery intelligence, and explainable check-in interpretation.
- * Uses Google Gemini API if GEMINI_API_KEY is configured; otherwise provides an intelligent
- * deterministic sports science educational engine.
+ * FuelGuard AI - FuelMate Multilingual Conversational AI Assistant
+ * Provides sports nutrition, recovery intelligence, conversational voice support,
+ * and explainable check-in interpretation across multiple languages.
+ *
+ * Uses Google Gemini API if GEMINI_API_KEY is configured; otherwise provides an
+ * honest, clearly-labelled deterministic sports science engine (full English & Tamil
+ * conversational support + structured safety translations).
  */
 const { config } = require("../config/env");
 const Storage = require("../models/storage");
 const { evaluateEmergencySafety } = require("../engine/emergencyRules");
 
-const SYSTEM_PROMPT = `You are FuelMate AI, an intelligent sports nutrition and recovery science assistant for the FuelGuard AI platform.
+const SUPPORTED_LANGUAGES = [
+  { code: "en", bcp47: "en-US", name: "English", nativeName: "English", fallbackSupported: true },
+  { code: "ta", bcp47: "ta-IN", name: "Tamil", nativeName: "தமிழ்", fallbackSupported: true },
+  { code: "hi", bcp47: "hi-IN", name: "Hindi", nativeName: "हिन्दी", fallbackSupported: false },
+  { code: "te", bcp47: "te-IN", name: "Telugu", nativeName: "తెలుగు", fallbackSupported: false },
+  { code: "ml", bcp47: "ml-IN", name: "Malayalam", nativeName: "മലയാളം", fallbackSupported: false },
+  { code: "kn", bcp47: "kn-IN", name: "Kannada", nativeName: "ಕನ್ನಡ", fallbackSupported: false },
+  { code: "bn", bcp47: "bn-IN", name: "Bengali", nativeName: "বাংলা", fallbackSupported: false },
+  { code: "mr", bcp47: "mr-IN", name: "Marathi", nativeName: "मराठी", fallbackSupported: false },
+];
+
+const LANGUAGE_MAP = Object.fromEntries(SUPPORTED_LANGUAGES.map((l) => [l.code, l]));
+
+const SYSTEM_PROMPT = `You are FuelMate AI, an intelligent, conversational sports nutrition and recovery science assistant for the FuelGuard AI platform.
 Your core mission is to empower active individuals and athletes with evidence-based nutrition timing, hydration strategies, sleep hygiene, and recovery insights.
 
 CRITICAL SAFETY & ETHICAL BOUNDARIES:
 1. You are a wellness decision-support and educational tool, NOT a medical doctor, clinical dietitian, or diagnostic medical device.
 2. NEVER diagnose medical conditions (e.g., RED-S, eating disorders, anemia, arrhythmias, metabolic syndrome).
 3. NEVER prescribe medications, medical treatments, or extreme caloric deficits (< 1200 kcal/day).
-4. If an athlete mentions acute red-flag symptoms (chest pain, fainting, difficulty breathing, heat stroke, confusion), instruct them IMMEDIATELY to seek urgent emergency medical care (dispatch 112 / 911).
+4. If an athlete mentions acute red-flag symptoms (chest pain, fainting, difficulty breathing, heat stroke, confusion), instruct them IMMEDIATELY to seek urgent emergency medical care (112 / 911).
 5. Ground your advice in the athlete's authorized data provided in the context (recent check-in, workload, recovery score).
-6. Keep guidance practical, supportive, and non-prescriptive. Encourage consultation with certified sports nutritionists and sports medicine physicians for personalized regimens.`;
+6. Keep guidance practical, conversational, and concise, and ask 1 relevant follow-up question when helpful.
+7. Never translate technical sensor units, numeric values, or emergency numbers incorrectly.
+8. If the user asks to set a reminder (e.g., "remind me to drink water after training"), confirm the reminder details and include a single line at the very end:
+   [[REMINDER_PROPOSAL|title=<short title>|time=<time label>|category=<hydrationReminders|mealReminders|checkinReminders|recoveryReminders|sleepReminders>]]`;
 
 /**
- * Intelligent deterministic fallback responses for sports science queries.
+ * Reliable script + Tanglish language detector.
  */
-function getDeterministicResponse(userQuery, userContext) {
-  const query = String(userQuery).toLowerCase().trim();
+function detectLanguage(text, preferredLanguage = "en") {
+  const s = String(text || "");
+  if (/[\u0B80-\u0BFF]/.test(s)) return "ta"; // Tamil script
+  if (/[\u0C00-\u0C7F]/.test(s)) return "te"; // Telugu script
+  if (/[\u0D00-\u0D7F]/.test(s)) return "ml"; // Malayalam script
+  if (/[\u0C80-\u0CFF]/.test(s)) return "kn"; // Kannada script
+  if (/[\u0980-\u09FF]/.test(s)) return "bn"; // Bengali script
+  if (/[\u0900-\u097F]/.test(s)) {
+    return preferredLanguage === "mr" ? "mr" : "hi"; // Devanagari (Hindi/Marathi)
+  }
 
-  // Emergency safety check first
-  const emergencyCheck = evaluateEmergencySafety(query);
-  if (emergencyCheck.isEmergency) {
+  // Tanglish detection (romanized Tamil sports/health phrases)
+  const lower = s.toLowerCase();
+  if (
+    /\b(saapidala|saapadu|thookam|tanni|thanni|vali|bayangara|kalai|iruku|irukku|enna|epdi|eppadi|pannanum|mudiyala|sorvu)\b/.test(
+      lower
+    )
+  ) {
+    return preferredLanguage === "en" ? "ta" : preferredLanguage;
+  }
+
+  return LANGUAGE_MAP[preferredLanguage] ? preferredLanguage : "en";
+}
+
+/**
+ * Extract reminder intent from user text (English & Tamil).
+ */
+function detectReminderIntent(query, lang) {
+  const lower = query.toLowerCase();
+  const isReminder =
+    /\b(remind me|set a reminder|reminder to|alert me|don't let me forget)\b/i.test(lower) ||
+    /(நினைவூட்டு|நினைவுபடுத்து|reminder)/.test(query);
+
+  if (!isReminder) return null;
+
+  let category = "hydrationReminders";
+  let title = "Drink water & electrolytes";
+  let timeLabel = "After training";
+
+  if (/water|hydrate|hydration|electrolyte|தண்ணீர்|நீர்/.test(lower)) {
+    category = "hydrationReminders";
+    title = lang === "ta" ? "பயிற்சிக்குப் பிறகு தண்ணீர் & எலக்ட்ரோலைட் குடிக்கவும்" : "Drink water & electrolytes";
+  } else if (/meal|eat|food|breakfast|lunch|dinner|protein|சாப்பிட|உணவு/.test(lower)) {
+    category = "mealReminders";
+    title = lang === "ta" ? "சமச்சீர் உணவு / புரதம் எடுத்துக்கொள்ளவும்" : "Log post-training meal / protein";
+  } else if (/sleep|bed|rest|தூக்கம்/.test(lower)) {
+    category = "sleepReminders";
+    title = lang === "ta" ? "தூக்க நேர வழக்கம்" : "Wind down for restorative sleep";
+    timeLabel = "22:00";
+  } else if (/check-in|checkin|log/.test(lower)) {
+    category = "checkinReminders";
+    title = lang === "ta" ? "தினசரி FuelGuard check-in பதிவு செய்யவும்" : "Complete daily FuelGuard check-in";
+    timeLabel = "Evening";
+  }
+
+  if (/before\s+(bed|sleep)/i.test(lower)) timeLabel = "Before bed";
+  else if (/morning|காலை/i.test(lower)) timeLabel = "Morning";
+  else if (/evening|மாலை/i.test(lower)) timeLabel = "Evening";
+  else if (/after\s+(training|workout|practice|பயிற்சி)/i.test(lower)) timeLabel = "After training";
+
+  return {
+    type: "CREATE_REMINDER",
+    title,
+    timeLabel,
+    category,
+  };
+}
+
+/**
+ * Deterministic multilingual & context-aware fallback engine.
+ * Explicitly reports providerMode: "fallback" (never pretends to be Gemini).
+ */
+function getDeterministicResponse(userQuery, userContext, targetLang = "en") {
+  const query = String(userQuery).trim();
+  const lower = query.toLowerCase();
+  const lang = LANGUAGE_MAP[targetLang] ? targetLang : "en";
+
+  // 1. Emergency red-flag safety check (English, Tamil, Hindi, Tanglish)
+  const emergencyCheck = evaluateEmergencySafety(lower);
+  const tamilEmergency = /(நெஞ்சு வலி|மயக்கம்|மூச்சுத் திணறல்|மூச்சு விட முடியல|குழப்பம்)/.test(query);
+  const hindiEmergency = /(सीने में दर्द|बेहोश|सांस लेने में तकलीफ)/.test(query);
+
+  if (emergencyCheck.isEmergency || tamilEmergency || hindiEmergency) {
+    const emergencyNum = emergencyCheck.emergencyNumber || "112";
+    const textByLang = {
+      ta: `⚠️ **அவசர பாதுகாப்பு எச்சரிக்கை**: நீங்கள் குறிப்பிட்ட அறிகுறிகள் உடனடி மருத்துவ கவனம் தேவைப்படும் நிலையாக இருக்கலாம். உடனடியாக அனைத்து உடல் பயிற்சிகளையும் நிறுத்தி, அவசர மருத்துவ சேவையை (${emergencyNum} / 911) அழைக்கவும் அல்லது அருகிலுள்ள அவசர சிகிச்சை மையத்திற்குச் செல்லவும். இதை உணவு அல்லது உடற்பயிற்சியால் சரிசெய்ய முயற்சிக்க வேண்டாம்.`,
+      hi: `⚠️ **आपातकालीन सुरक्षा चेतावनी**: आपके द्वारा बताए गए लक्षणों के लिए तुरंत चिकित्सा सहायता आवश्यक हो सकती है। कृपया तुरंत सभी शारीरिक गतिविधियाँ रोकें और आपातकालीन सेवाओं (${emergencyNum} / 911) को कॉल करें या निकटतम आपातकालीन क्लिनिक जाएं।`,
+      en: `⚠️ **URGENT SAFETY ALERT**: You mentioned symptoms that may require immediate medical attention (${emergencyCheck.actionBanner?.message || "acute red-flag symptom"}). Please stop all physical activity and call emergency medical services (${emergencyNum} / 911) or go to the nearest emergency clinic immediately. Do NOT attempt to treat this with nutrition or exercise.`,
+    };
+
     return {
-      text: `⚠️ **URGENT SAFETY ALERT**: You mentioned symptoms that may require immediate medical attention (${emergencyCheck.actionBanner.message}). Please stop all physical activity and call emergency medical services (${emergencyCheck.emergencyNumber}) or go to the nearest emergency clinic immediately. Do NOT attempt to treat this with nutrition or exercise.`,
+      text: textByLang[lang] || textByLang.en,
       isEmergency: true,
-      provider: "FuelMate Deterministic Safety Engine",
+      language: lang,
+      providerMode: "fallback",
+      provider: "FuelMate Safety Rules Engine",
+      followUpSuggestions: [],
     };
   }
 
   const { latestCheckIn, latestRisk } = userContext;
 
-  // Context-aware query: "How is my recovery?" or "Explain my score"
+  // 2. Reminder Proposal Intent
+  const reminderProposal = detectReminderIntent(query, lang);
+  if (reminderProposal) {
+    const confirmText =
+      lang === "ta"
+        ? `நினைவூட்டலை உருவாக்கத் தயாராக உள்ளேன்:\n• **தலைப்பு:** ${reminderProposal.title}\n• **நேரம்:** ${reminderProposal.timeLabel}\n\nகீழே உள்ள பொத்தானை அழுத்தி உறுதிப்படுத்தவும். பயிற்சிக்குப் பிறகு வேறு ஏதேனும் மீட்பு (recovery) உதவி தேவையா?`
+        : `I have prepared this reminder for you:\n• **Task:** ${reminderProposal.title}\n• **When:** ${reminderProposal.timeLabel}\n\nPlease confirm below to save it to your active alerts. Would you also like a post-training hydration target?`;
+
+    return {
+      text: confirmText,
+      isEmergency: false,
+      language: lang,
+      providerMode: "fallback",
+      provider: "FuelMate Deterministic Assistant",
+      pendingAction: reminderProposal,
+      followUpSuggestions:
+        lang === "ta"
+          ? ["என் recovery நிலையைக் காட்டு", "பயிற்சிக்குப் பிறகு என்ன சாப்பிடலாம்?"]
+          : ["Show my recovery status", "What should I eat after training?"],
+    };
+  }
+
+  // 3. Natural conversation: sleep deficit + upcoming practice/training
+  const sleepMatch = lower.match(/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|hr|மணி)/i) || (/\bfive\b/.test(lower) ? [null, "5"] : /\bfour\b/.test(lower) ? [null, "4"] : null);
+  const mentionsTraining = /(practice|football|training|workout|match|run|gym|பயிற்சி|கால்பந்து|ஓட்டம்)/.test(lower);
+  if (sleepMatch && mentionsTraining) {
+    const hrs = Number.parseFloat(sleepMatch[1]);
+    if (lang === "ta") {
+      return {
+        text: `நேற்று நீங்கள் **${hrs} மணி நேரம்** மட்டுமே தூங்கியுள்ளீர்கள் மற்றும் இன்று பயிற்சி உள்ளது என்பதைப் புரிந்துகொண்டேன்.\n\n• **இன்றைய ஆற்றல் & பாதுகாப்பு:** குறைந்த தூக்கம் நரம்பு-தசை சோர்வை அதிகரிக்கும். பயிற்சிக்கு 45–60 நிமிடங்களுக்கு முன் எளிதில் செரிக்கும் கார்போஹைட்ரேட் (வாழைப்பழம் அல்லது ஓட்ஸ்) மற்றும் **400–500 mL** எலக்ட்ரோலைட் நீர் எடுத்துக்கொள்ளவும்.\n• **பயிற்சி தீவிரம்:** இன்று அதிக தீவிரம் (RPE 9-10) தவிர்த்து மிதமான வேகத்தில் பயிற்சி செய்யவும்.\n\n**தொடர் கேள்வி:** இன்று காலை உணவு எடுத்துக்கொண்டீர்களா, மேலும் பயிற்சி எவ்வளவு நேரம் நடக்கும்?`,
+        isEmergency: false,
+        language: "ta",
+        providerMode: "fallback",
+        provider: "FuelMate Deterministic Assistant (Tamil)",
+        followUpSuggestions: ["நான் காலை உணவு சாப்பிட்டேன், 90 நிமிடம் பயிற்சி", "பயிற்சிக்குப் பிறகு என்ன சாப்பிடலாம்?"],
+      };
+    }
+    return {
+      text: `Got it — logging **${hrs} hours** of sleep ahead of today's training session.\n\n• **Fueling & Hydration Prep:** Sleep debt lowers glycogen efficiency and slows reaction time. Aim for 30–40g of fast-digesting carbs (banana, dates, or toast) and **400–500 mL** of water with electrolytes 45 minutes before practice.\n• **Load Pacing:** Consider keeping effort at moderate RPE (6–7/10) rather than max sprints if you feel heavy.\n\n**Follow-up:** Have you had a full meal today, and how long is your practice session?`,
+      isEmergency: false,
+      language: "en",
+      providerMode: "fallback",
+      provider: "FuelMate Deterministic Assistant",
+      followUpSuggestions: ["Remind me to drink water after training", "Show my recovery status"],
+    };
+  }
+
+  // 4. Recovery Status / Score Query (English & Tamil)
   if (
-    query.includes("recovery") ||
-    query.includes("score") ||
-    query.includes("risk") ||
-    query.includes("how am i doing")
+    /(recovery|score|risk|status|how am i doing|நிலை|மதிப்பெண்|ஸ்கோர்)/.test(lower)
   ) {
     if (latestRisk) {
+      if (lang === "ta") {
+        const factorLines =
+          latestRisk.contributingFactors?.length > 0
+            ? latestRisk.contributingFactors.map((f) => `  • **${f.factor}** (+${f.points} pts): ${f.description}`).join("\n")
+            : "  • எந்த ஆபத்து காரணிகளும் இல்லை — அனைத்து அளவுகளும் இயல்பாக உள்ளன.";
+        return {
+          text: `### FuelGuard மீட்பு (Recovery) சுருக்கம்\nஉங்கள் சமீபத்திய check-in அடிப்படையில், உங்கள் risk score **${latestRisk.score}/100 (${latestRisk.band} - ${latestRisk.bandName})**.\n\n• **முக்கிய காரணிகள்:**\n${factorLines}\n\n• **பரிந்துரை:** இன்று போதுமான தண்ணீர் (2.5–3.0 L) மற்றும் பயிற்சிக்குப் பிந்தைய புரத/கார்போஹைட்ரேட் உணவைத் தவறவிடாதீர்கள்.\n\n*குறிப்பு: இது ஒரு முடிவு-ஆதரவு மதிப்பீடு மட்டுமே, மருத்துவ நோயறிதல் அல்ல.*`,
+          isEmergency: false,
+          language: "ta",
+          providerMode: "fallback",
+          provider: "FuelMate Deterministic Assistant (Tamil)",
+          followUpSuggestions: ["இன்று தண்ணீர் குடிக்க நினைவூட்டு", "தூக்கத்தை எப்படி மேம்படுத்துவது?"],
+        };
+      }
       return {
-        text: `### FuelGuard Recovery Summary
-Based on your latest check-in, your recovery risk score is **${latestRisk.score}/100 (${latestRisk.band} - ${latestRisk.bandName})**.
-- **Key Contributing Factors:**
-${latestRisk.contributingFactors?.map((f) => `  • **${f.factor}** (+${f.points} pts): ${f.description}`).join("\n") || "  • None! All core recovery parameters are within optimal ranges."}
-- **Recommended Action:**
-${latestRisk.recommendations?.map((r) => `  • ${r}`).join("\n") || "  • Continue your balanced hydration and nutrition timing."}
-
-*Note: This is an observational decision-support score, not a clinical diagnosis.*`,
+        text: `### FuelGuard Recovery Summary\nBased on your latest check-in, your recovery risk score is **${latestRisk.score}/100 (${latestRisk.band} - ${latestRisk.bandName})**.\n\n- **Key Contributing Factors:**\n${latestRisk.contributingFactors?.map((f) => `  • **${f.factor}** (+${f.points} pts): ${f.description}`).join("\n") || "  • None! All core recovery parameters are within optimal ranges."}\n- **Recommended Action:**\n${latestRisk.recommendations?.map((r) => `  • ${r}`).join("\n") || "  • Continue your balanced hydration and nutrition timing."}\n\n*Note: This is an observational decision-support score, not a clinical diagnosis.*`,
         isEmergency: false,
+        language: "en",
+        providerMode: "fallback",
         provider: "FuelMate Deterministic Engine (Context-Grounded)",
+        followUpSuggestions: ["Remind me to drink water after training", "What should I eat post-workout?"],
       };
     }
   }
 
-  // Pre-workout nutrition
-  if (query.includes("pre-workout") || query.includes("before training") || query.includes("before workout")) {
+  // 5. Hydration / Pre / Post-workout / Macros in Tamil
+  if (lang === "ta") {
+    if (/(தண்ணீர்|நீர்|hydration|water|cramp)/.test(lower)) {
+      const h = latestCheckIn?.hydrationLiters;
+      return {
+        text: `### விளையாட்டு நீர்ச்சத்து (Hydration) வழிகாட்டி\n${h ? `*உங்கள் கடைசி பதிவு: ${h} L.*\n\n` : "\n"}• **தினசரி அளவு:** உடல் எடைக்கு 35–45 mL/kg (சுமார் 2.8–3.5 லிட்டர்).\n• **வியர்வை & எலக்ட்ரோலைட்:** 60 நிமிடங்களுக்கு மேல் பயிற்சி செய்தால், தண்ணீருடன் சோடியம்/எலக்ட்ரோலைட் சேர்த்துக் கொள்ளவும்.\n\n**கேள்வி:** இன்று எவ்வளவு லிட்டர் தண்ணீர் குடித்துள்ளீர்கள்?`,
+        isEmergency: false,
+        language: "ta",
+        providerMode: "fallback",
+        provider: "FuelMate Deterministic Assistant (Tamil)",
+        followUpSuggestions: ["பயிற்சிக்குப் பிறகு தண்ணீர் குடிக்க நினைவூட்டு", "என் recovery நிலையைக் காட்டு"],
+      };
+    }
+
+    if (/(சாப்பிட|உணவு|பயிற்சி|post|pre|breakfast|meal|protein|carb|kalai|saapidala)/.test(lower)) {
+      return {
+        text: `### ஊட்டச்சத்து & எரிபொருள் (Fueling) வழிகாட்டி\n• **பயிற்சிக்கு முன் (30–45 நிமிடம்):** வாழைப்பழம், பேரீச்சம்பழம் அல்லது ஓட்ஸ் போன்ற எளிதில் செரிக்கும் கார்போஹைட்ரேட்.\n• **பயிற்சிக்குப் பின் (45–60 நிமிடத்திற்குள்):** 3:1 கார்போஹைட்ரேட்-புரத விகிதம் (25–35g புரதம் + கார்ப்ஸ்) தசை மீட்புக்கு அவசியம்.\n• **குறிப்பு:** காலை உணவைத் தவிர்ப்பது சோர்வை அதிகரிக்கும்.\n\n**கேள்வி:** இன்றைய பயிற்சிக்குப் பிறகு உணவு எடுத்துக்கொண்டீர்களா?`,
+        isEmergency: false,
+        language: "ta",
+        providerMode: "fallback",
+        provider: "FuelMate Deterministic Assistant (Tamil)",
+        followUpSuggestions: ["என் recovery நிலையைக் காட்டு", "உணவு நினைவூட்டல் அமைக்கவும்"],
+      };
+    }
+
     return {
-      text: `### Pre-Workout Fueling Guidelines
-- **2 to 3 Hours Prior:** Focus on complex carbohydrates (e.g., oatmeal with berries, whole grain toast, or brown rice with lean poultry) and moderate protein. Limit high fats and excess fiber to minimize gastrointestinal distress.
-- **30 to 45 Minutes Prior:** Consume 25-40g of rapidly digesting carbohydrates (e.g., a ripe banana, applesauce, dates, or an isotonic sports beverage).
-- **Hydration:** Sip 400-600 mL (14-20 oz) of water with light electrolytes 2 hours before exercising.`,
+      text: `### வணக்கம்! நான் FuelMate AI\nஉங்கள் விளையாட்டு ஊட்டச்சத்து, நீர்ச்சத்து (hydration), தூக்கம் மற்றும் recovery மதிப்பெண் குறித்து தமிழில் உதவத் தயாராக உள்ளேன்.\n\n**நீங்கள் கேட்கக்கூடியவை:**\n• *"என் recovery நிலை என்ன?"*\n• *"நேற்று 5 மணி நேரம் மட்டுமே தூங்கினேன், இன்று கால்பந்து பயிற்சி உள்ளது"*\n• *"பயிற்சிக்குப் பிறகு தண்ணீர் குடிக்க நினைவூட்டு"*\n• *"பயிற்சிக்குப் பிறகு என்ன சாப்பிடலாம்?"*`,
       isEmergency: false,
-      provider: "FuelMate Deterministic Sports Science Engine",
+      language: "ta",
+      providerMode: "fallback",
+      provider: "FuelMate Deterministic Assistant (Tamil)",
+      followUpSuggestions: ["என் recovery நிலை என்ன?", "பயிற்சிக்குப் பிறகு தண்ணீர் குடிக்க நினைவூட்டு"],
     };
   }
 
-  // Post-workout nutrition
-  if (query.includes("post-workout") || query.includes("after training") || query.includes("after workout")) {
+  // 6. Other languages when GEMINI_API_KEY is not configured -> Honest limitation notice
+  if (lang !== "en" && !LANGUAGE_MAP[lang]?.fallbackSupported) {
+    return {
+      text: `Note: Full conversational generation in **${LANGUAGE_MAP[lang].name} (${LANGUAGE_MAP[lang].nativeName})** requires a configured server-side \`GEMINI_API_KEY\`. Right now the server is running in Deterministic Fallback mode (full support for English & Tamil).\n\nHere is your request summary in English:\n- Latest Risk Score: ${latestRisk ? `${latestRisk.score}/100 (${latestRisk.band})` : "No check-in logged yet"}\n- You can switch to English or Tamil, or configure \`GEMINI_API_KEY\` in \`server/.env\` for full ${LANGUAGE_MAP[lang].name} AI responses.`,
+      isEmergency: false,
+      language: "en",
+      requestedLanguage: lang,
+      providerMode: "fallback",
+      provider: "FuelMate Deterministic Fallback (Language Provider Unconfigured)",
+      followUpSuggestions: ["Show my recovery status", "Remind me to drink water after training"],
+    };
+  }
+
+  // 7. English domain responses
+  if (lower.includes("pre-workout") || lower.includes("before training") || lower.includes("before workout")) {
+    return {
+      text: `### Pre-Workout Fueling Guidelines\n- **2 to 3 Hours Prior:** Complex carbohydrates (oatmeal with berries, whole grain toast, or rice with lean protein). Limit heavy fats and excess fiber.\n- **30 to 45 Minutes Prior:** 25–40g of fast-digesting carbs (ripe banana, dates, or sports drink).\n- **Hydration:** Sip 400–600 mL of water with light electrolytes 2 hours before exercising.`,
+      isEmergency: false,
+      language: "en",
+      providerMode: "fallback",
+      provider: "FuelMate Deterministic Sports Science Engine",
+      followUpSuggestions: ["What about post-workout?", "Remind me to drink water after training"],
+    };
+  }
+
+  if (lower.includes("post-workout") || lower.includes("after training") || lower.includes("after workout")) {
     const isHardWorkout = latestCheckIn && (latestCheckIn.perceivedIntensity >= 7 || latestCheckIn.workoutDuration >= 75);
     return {
-      text: `### Post-Workout Recovery Window
-${isHardWorkout ? "*(Note: Your recent session was logged as high-intensity, making rapid replenishment especially critical!)*\n" : ""}
-1. **The 3:1 Carbohydrate-to-Protein Ratio:** Aim for 0.8–1.2g of carbohydrates per kg of body weight combined with 20–35g of high-quality protein within 45–60 minutes post-exercise.
-2. **Glycogen Resynthesis:** Fast-absorbing carbs (dextrose, maltodextrin, white rice, fruit smoothies, chocolate milk) replenish depleted muscle glycogen stores.
-3. **Muscle Protein Synthesis (MPS):** Complete proteins rich in leucine (whey protein, eggs, Greek yogurt, or soy isolate) jumpstart cellular repair.
-4. **Rehydration:** Replace 125-150% of fluids lost through sweat, accompanied by sodium and potassium electrolytes.`,
+      text: `### Post-Workout Recovery Window\n${isHardWorkout ? "*(Your recent session was high-intensity, making rapid replenishment especially important.)*\n" : ""}1. **3:1 Carb-to-Protein Ratio:** Aim for 0.8–1.2g/kg carbohydrates + 20–35g high-quality protein within 45–60 minutes.\n2. **Glycogen Resynthesis:** Fast-absorbing carbs (fruit smoothie, white rice, chocolate milk).\n3. **Rehydration:** Replace 125–150% of fluid lost with sodium & potassium electrolytes.`,
       isEmergency: false,
+      language: "en",
+      providerMode: "fallback",
       provider: "FuelMate Deterministic Sports Science Engine",
+      followUpSuggestions: ["Show my recovery status", "Remind me to drink water after training"],
     };
   }
 
-  // Hydration
-  if (query.includes("hydration") || query.includes("water") || query.includes("cramps")) {
+  if (lower.includes("hydration") || lower.includes("water") || lower.includes("cramps")) {
     const currentHydration = latestCheckIn?.hydrationLiters;
     return {
-      text: `### Athletic Hydration Best Practices
-${currentHydration ? `*Your last logged intake was ${currentHydration} L.*\n` : ""}
-- **Daily Baseline:** Active athletes typically require 35–45 mL of water per kg of body mass, plus sweat loss replacement.
-- **Electrolyte Balance:** Water alone during extended sweat sessions (>60 min) can dilute blood sodium (hyponatremia). Consume 300–600 mg of sodium per hour of heavy sweating.
-- **Check-in Indicator:** Urine color should be pale straw. Dark yellow indicates dehydration, while completely clear may suggest hyperhydration with electrolyte washout.`,
+      text: `### Athletic Hydration Best Practices\n${currentHydration ? `*Your last logged intake was ${currentHydration} L.*\n` : ""}- **Daily Baseline:** 35–45 mL/kg body mass, plus sweat loss replacement.\n- **Electrolytes:** During sessions >60 min, add 300–600 mg sodium/hour to prevent cramping and hyponatremia.`,
       isEmergency: false,
+      language: "en",
+      providerMode: "fallback",
       provider: "FuelMate Deterministic Sports Science Engine",
+      followUpSuggestions: ["Remind me to drink water after training", "Show my recovery status"],
     };
   }
 
-  // Greetings & Identity
-  if (/^(hi|hello|hey|greetings|good morning|good afternoon|good evening|who are you|what can you do)/i.test(query)) {
+  if (lower.includes("macro") || lower.includes("protein") || lower.includes("carb") || lower.includes("calorie")) {
     return {
-      text: `### 👋 Hello! I am FuelMate AI
-I am your dedicated athletic recovery intelligence and sports nutrition co-pilot on FuelGuard AI.
-
-**Here is what I can analyze and calculate for you:**
-- **Recovery Analysis:** Deep breakdown of your 0–100 risk score and moving baseline trends.
-- **Nutrient Timing:** Precision pre-workout fueling and 45-minute post-workout anabolic window guidelines.
-- **Macronutrient Guidance:** Weight-adjusted carbohydrate (3–8 g/kg) and protein (1.6–2.2 g/kg) targets.
-- **Hydration Protocols:** Sweat-rate replenishment, electrolyte concentrations (sodium/potassium), and cramping mitigation.
-- **Sleep Architecture:** Strategies to maximize slow-wave delta sleep and neuromuscular repair.
-
-*Try asking: "What should I eat after high-intensity training?" or "Explain my current recovery score!"*`,
+      text: `### Evidence-Based Macronutrient Targets\n1. **Carbohydrates:** 5–7 g/kg (moderate training) or 6–10 g/kg (high-volume endurance).\n2. **Protein:** 1.6–2.2 g/kg split across 4–5 meals (25–40g per feeding).\n3. **Healthy Fats:** 0.8–1.2 g/kg (olive oil, avocado, nuts, omega-3s).`,
       isEmergency: false,
-      provider: "FuelMate Sports Intelligence Engine",
+      language: "en",
+      providerMode: "fallback",
+      provider: "FuelMate Deterministic Sports Science Engine",
+      followUpSuggestions: ["What should I eat post-workout?", "Show my recovery status"],
     };
   }
 
-  // Macronutrients & Protein / Carbs
-  if (query.includes("macro") || query.includes("protein") || query.includes("carb") || query.includes("calorie")) {
+  if (lower.includes("doms") || lower.includes("soreness") || lower.includes("stiff")) {
     return {
-      text: `### 🥩 Evidence-Based Macronutrient Targets for Athletes
-
-1. **Carbohydrates (Primary Muscle Glycogen Fuel):**
-   - **Moderate Training (1 hr/day):** 5–7 g per kg body mass.
-   - **High-Intensity / Endurance (1–3 hrs/day):** 6–10 g per kg body mass.
-   - **Key Sources:** Oats, sweet potatoes, jasmine rice, quinoa, bananas, and tart cherries.
-
-2. **Protein (Muscle Protein Synthesis & Tissue Repair):**
-   - **Target Window:** 1.6–2.2 g per kg body mass split across 4–5 meals (25–40g per feeding with ≥2.7g leucine).
-   - **Optimal Sources:** Whey isolate, eggs, chicken breast, Greek yogurt, salmon, tofu, and tempeh.
-
-3. **Healthy Fats (Hormonal Balance & Cellular Integrity):**
-   - **Target Window:** 0.8–1.2 g per kg body mass (20–30% of total caloric intake).
-   - **Key Sources:** Extra virgin olive oil, avocados, chia seeds, walnuts, and omega-3 fatty acids.`,
+      text: `### Managing Muscle Soreness (DOMS)\n- **Active Recovery (Zone 1):** 20–30 min light cycling or walking boosts blood flow.\n- **Nutrition:** Tart cherry juice, omega-3s, and 1.8–2.0 g/kg daily protein.\n- **Sleep:** Target 8+ hours for slow-wave neuromuscular repair.`,
       isEmergency: false,
-      provider: "FuelMate Sports Intelligence Engine",
+      language: "en",
+      providerMode: "fallback",
+      provider: "FuelMate Deterministic Sports Science Engine",
+      followUpSuggestions: ["Show my recovery status", "I slept 5 hours and have practice today"],
     };
   }
 
-  // Muscle Soreness, DOMS, and Recovery Techniques
-  if (query.includes("doms") || query.includes("soreness") || query.includes("stiff") || query.includes("massage") || query.includes("foam roll") || query.includes("cold plunge")) {
-    return {
-      text: `### 🧊 Managing Muscle Soreness (DOMS) & Accelerating Recovery
-
-Delayed Onset Muscle Soreness (DOMS) peaks 24–48 hours post eccentric or high-volume training.
-
-- **Active Recovery (Zone 1):** 20–30 minutes of low-intensity cycling or walking increases microvascular blood flow, clearing metabolic byproducts without inducing mechanical strain.
-- **Cold Water Immersion vs Hypertrophy:** Cold plunges (10–15°C for 10 min) reduce acute inflammation and soreness perception, but if maximal muscle hypertrophy is your primary goal, avoid cold plunge immediately post-resistance training.
-- **Compression & Percussive Therapy:** 15 minutes of foam rolling or percussive massage decreases perceived pain thresholds by dampening nociceptive tone.
-- **Nutrition Support:** Tart cherry juice (anthocyanins), curcumin (500mg), and omega-3s attenuate secondary inflammatory muscle damage.`,
-      isEmergency: false,
-      provider: "FuelMate Sports Intelligence Engine",
-    };
-  }
-
-  // Supplements: Creatine, Caffeine, Beta-Alanine, Electrolytes
-  if (query.includes("creatine") || query.includes("caffeine") || query.includes("supplement") || query.includes("beta alanine") || query.includes("vitamin")) {
-    return {
-      text: `### 💊 Tier-1 Ergogenic Supplements (AIS Group A Verified)
-
-- **Creatine Monohydrate:**
-  - *Dose:* 3–5 g daily (no loading phase strictly necessary).
-  - *Mechanism:* Increases intramuscular phosphocreatine stores by 20%, boosting high-intensity power output and cellular hydration.
-- **Caffeine:**
-  - *Dose:* 3–6 mg per kg body weight taken 45–60 minutes pre-workout.
-  - *Mechanism:* Adenosine receptor antagonist; lowers rate of perceived exertion (RPE) and increases motor unit recruitment.
-- **Beta-Alanine:**
-  - *Dose:* 3.2–6.4 g/day split over multiple doses.
-  - *Mechanism:* Buffers intramuscular hydrogen ions (H+), delaying fatigue in 1–4 minute anaerobic efforts.
-- **Electrolytes (Sodium):**
-  - *Dose:* 500–1000 mg/L in sweat-heavy endurance conditions to prevent hyponatremia and retain extracellular volume.`,
-      isEmergency: false,
-      provider: "FuelMate Sports Intelligence Engine",
-    };
-  }
-
-  // Rest Days & Deloads
-  if (query.includes("rest day") || query.includes("deload") || query.includes("overtraining") || query.includes("burnout")) {
-    return {
-      text: `### 🛡️ Rest Day Optimization & Deload Protocols
-
-Rest days are when biological adaptation and supercompensation actually occur:
-
-1. **Maintain Nutritional Energy Availability:** Do not drastically drop calories on rest days. Keep protein high (2.0 g/kg) and consume complex carbs to replenish deep liver and muscle glycogen.
-2. **Hydration:** Aim for 3.0 Liters of water with mineral electrolytes to support cellular rehydration.
-3. **Parasympathetic Tone:** Engage in light mobility, breathwork (4-7-8 breathing), nature walks, and ensure 8–9 hours of sleep.
-4. **Deload Signal:** If your FuelGuard score remains in **ORANGE/RED** for 3+ consecutive days with elevated resting heart rate or persistent fatigue, a 40–50% volume deload week is strongly recommended.`,
-      isEmergency: false,
-      provider: "FuelMate Sports Intelligence Engine",
-    };
-  }
-
-  // General default fallback
   return {
-    text: `### FuelMate Sports Science Guidance
-I am here to assist with sports nutrition, hydration protocols, workout recovery timing, and interpreting your FuelGuard check-in metrics.
-
-**Popular topics you can ask me about:**
-- *"What should I eat before an intense morning run?"*
-- *"How should I fuel to recover from a 90-minute football match?"*
-- *"How does my current sleep and fatigue impact my recovery risk score?"*
-- *"What are the signs of training overreaching vs optimal adaptation?"*
-
-*Feel free to ask any question regarding athletic fueling or your FuelGuard dashboard metrics!*`,
+    text: `### FuelMate Sports Science Assistant\nI can help with your recovery score, meal timing, hydration, sleep, and training load.\n\n**Try asking:**\n- *"Show my recovery status"*\n- *"I slept only 5 hours yesterday and I have football practice today"*\n- *"Remind me to drink water after training"*`,
     isEmergency: false,
+    language: "en",
+    providerMode: "fallback",
     provider: "FuelMate Deterministic Sports Science Engine",
+    followUpSuggestions: [
+      "Show my recovery status",
+      "I slept 5 hours and have football practice today",
+      "Remind me to drink water after training",
+    ],
+  };
+}
+
+/**
+ * Parse [[REMINDER_PROPOSAL|title=...|time=...|category=...]] if Gemini returned one.
+ */
+function extractGeminiReminderProposal(rawText) {
+  const match = rawText.match(/\[\[REMINDER_PROPOSAL\|title=([^|\]]+)\|time=([^|\]]+)\|category=([^\]]+)\]\]/);
+  if (!match) return { cleanText: rawText, pendingAction: null };
+  return {
+    cleanText: rawText.replace(match[0], "").trim(),
+    pendingAction: {
+      type: "CREATE_REMINDER",
+      title: match[1].trim(),
+      timeLabel: match[2].trim(),
+      category: match[3].trim(),
+    },
   };
 }
 
@@ -216,10 +361,14 @@ I am here to assist with sports nutrition, hydration protocols, workout recovery
  * Executes a conversation step with FuelMate.
  * @param {string} userId - Authenticated user
  * @param {string} message - User query
- * @param {Array} history - Previous conversation turns
+ * @param {Array} history - Previous conversation turns [{ role: "user"|"assistant", text: string }]
+ * @param {Object} options - { preferredLanguage, mode }
  */
-async function chatWithFuelMate(userId, message, history = []) {
-  // Fetch user's authorized health & check-in context
+async function chatWithFuelMate(userId, message, history = [], options = {}) {
+  const preferredLanguage = options.preferredLanguage || "en";
+  const resolvedLang = detectLanguage(message, preferredLanguage);
+  const langMeta = LANGUAGE_MAP[resolvedLang] || LANGUAGE_MAP.en;
+
   const latestCheckInList = await Storage.getCheckInsByUser(userId, { limit: 1 });
   const latestCheckIn = latestCheckInList[0] || null;
   const latestRisk = await Storage.getLatestRiskAssessment(userId);
@@ -229,25 +378,55 @@ async function chatWithFuelMate(userId, message, history = []) {
     latestRisk,
   };
 
-  // If GEMINI_API_KEY is configured, call Gemini API securely from backend
+  // Immediate deterministic emergency override before any external call
+  const emergencyCheck = evaluateEmergencySafety(String(message).toLowerCase());
+  if (emergencyCheck.isEmergency) {
+    return getDeterministicResponse(message, userContext, resolvedLang);
+  }
+
+  // If GEMINI_API_KEY is configured, call Gemini API securely from backend with multi-turn history
   if (config.GEMINI_API_KEY && config.GEMINI_API_KEY.trim().length > 0) {
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${config.GEMINI_API_KEY}`;
 
       const contextSummary = `
 ATHLETE CONTEXT (Authorized & Privacy-Protected):
+- Preferred Response Language: ${langMeta.name} (${langMeta.nativeName}, code: ${langMeta.code})
 - Latest Check-In Date: ${latestCheckIn?.date || "None logged"}
 - Activity: ${latestCheckIn?.activityType || "None"} (${latestCheckIn?.workoutDuration || 0} min, RPE ${latestCheckIn?.perceivedIntensity || "N/A"})
 - Skipped Meals: ${latestCheckIn?.skippedMeals?.join(", ") || "None"}
 - Sleep: ${latestCheckIn?.sleepHours || "N/A"} hours
 - Fatigue: ${latestCheckIn?.fatigue || "N/A"}/10 | Soreness: ${latestCheckIn?.soreness || "N/A"}/10
-- Risk Score: ${latestRisk ? `${latestRisk.score}/100 (${latestRisk.band})` : "No assessment computed"}
+- Risk Score: ${latestRisk ? `${latestRisk.score}/100 (${latestRisk.band} - ${latestRisk.bandName})` : "No assessment computed"}
 `;
+
+      const safeHistory = Array.isArray(history)
+        ? history
+            .filter((h) => h && typeof h.text === "string" && h.text.trim())
+            .slice(-8)
+            .map((h) => ({
+              role: h.role === "assistant" ? "model" : "user",
+              parts: [{ text: h.text }],
+            }))
+        : [];
 
       const contents = [
         {
           role: "user",
-          parts: [{ text: `${SYSTEM_PROMPT}\n\n${contextSummary}\n\nUser Question: ${message}` }],
+          parts: [
+            {
+              text: `${SYSTEM_PROMPT}\n\n${contextSummary}\n\nRespond naturally in ${langMeta.name} (${langMeta.nativeName}).`,
+            },
+          ],
+        },
+        {
+          role: "model",
+          parts: [{ text: `Understood. I will respond in ${langMeta.name} while keeping all safety, units, and athlete metrics accurate.` }],
+        },
+        ...safeHistory,
+        {
+          role: "user",
+          parts: [{ text: message }],
         },
       ];
 
@@ -257,39 +436,42 @@ ATHLETE CONTEXT (Authorized & Privacy-Protected):
         body: JSON.stringify({
           contents,
           generationConfig: {
-            temperature: 0.4,
-            maxOutputTokens: 800,
+            temperature: 0.45,
+            maxOutputTokens: 550,
           },
         }),
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        const candidate = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (candidate) {
-          return {
-            text: candidate,
-            isEmergency: false,
-            provider: "Google Gemini 1.5 (Grounded Context)",
-            timestamp: new Date().toISOString(),
-          };
-        }
+      const data = await response.json();
+      const rawReply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+      if (rawReply) {
+        const { cleanText, pendingAction } = extractGeminiReminderProposal(rawReply);
+        return {
+          text: cleanText,
+          isEmergency: false,
+          language: langMeta.code,
+          providerMode: "gemini",
+          provider: `Google Gemini 1.5 Flash (${langMeta.nativeName})`,
+          pendingAction,
+        };
       }
-      console.warn("⚠️ [FuelMate] Gemini API returned unexpected format or error. Falling back to deterministic engine.");
     } catch (err) {
-      console.warn(`⚠️ [FuelMate] Live AI call failed: ${err.message}. Falling back to deterministic engine.`);
+      console.warn("[FuelMate AI] Gemini fallback triggered:", err.message);
+      const fallback = getDeterministicResponse(message, userContext, resolvedLang);
+      return {
+        ...fallback,
+        providerError: `Gemini provider unavailable (${err.message}); using deterministic fallback.`,
+      };
     }
   }
 
-  // Fallback to deterministic sports science engine
-  const deterministicResult = getDeterministicResponse(message, userContext);
-  return {
-    ...deterministicResult,
-    timestamp: new Date().toISOString(),
-  };
+  return getDeterministicResponse(message, userContext, resolvedLang);
 }
 
 module.exports = {
   chatWithFuelMate,
   getDeterministicResponse,
+  detectLanguage,
+  SUPPORTED_LANGUAGES,
 };
