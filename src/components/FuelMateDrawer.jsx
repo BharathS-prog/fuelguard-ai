@@ -44,6 +44,27 @@ function getQuickQuestions(lang) {
   ];
 }
 
+function renderFormattedText(text) {
+  if (!text) return null;
+  return String(text)
+    .split("\n")
+    .map((line, idx) => {
+      const cleaned = line.replace(/^###\s*/, "");
+      const parts = cleaned.split(/(\*\*[^*]+\*\*)/g);
+      return (
+        <div key={idx} style={{ marginBottom: line.trim() === "" ? "6px" : "2px" }}>
+          {parts.map((part, pIdx) =>
+            part.startsWith("**") && part.endsWith("**") ? (
+              <strong key={pIdx}>{part.slice(2, -2)}</strong>
+            ) : (
+              <span key={pIdx}>{part}</span>
+            )
+          )}
+        </div>
+      );
+    });
+}
+
 export function FuelMateDrawer({
   isOpen,
   onClose,
@@ -262,22 +283,17 @@ export function FuelMateDrawer({
       onClick={onClose}
     >
       <div className="fuelmate-drawer-panel" onClick={(e) => e.stopPropagation()}>
-        <div className="drawer-header-3d">
+        <div className="drawer-header-3d compact">
           <div className="drawer-title-group">
-            <div className="holographic-orb-avatar">
+            <div className="holographic-orb-avatar compact">
               <div className="orb-core">
-                <Bot size={18} className="orb-bot-icon" />
+                <Bot size={15} className="orb-bot-icon" />
               </div>
               <span className="live-status-pulse"></span>
             </div>
-            <div>
-              <div className="title-row-ai">
-                <h3>FuelMate AI</h3>
-                <span className="ai-badge-pill">MULTILINGUAL</span>
-              </div>
-              <span className="drawer-subtitle">
-                Sports Nutrition &bull; Recovery Science &bull; Context-Aware
-              </span>
+            <div className="title-row-ai">
+              <h3>FuelMate AI</h3>
+              <span className="ai-badge-pill">LIVE</span>
             </div>
           </div>
 
@@ -378,8 +394,8 @@ export function FuelMateDrawer({
                   </div>
                 )}
 
-                <div className="chat-bubble-text-3d" style={{ whiteSpace: "pre-wrap" }}>
-                  {m.text}
+                <div className="chat-bubble-text-3d">
+                  {renderFormattedText(m.text)}
                 </div>
 
                 {m.providerError && (

@@ -46,4 +46,13 @@ test("Voice Natural Language Parser - Unit Tests", async (t) => {
     assert.deepStrictEqual(result.extracted.skippedMeals, ["Breakfast"]);
     assert.strictEqual(result.extracted.fatigue, 8);
   });
+
+  await t.test("Extracts natural phrasing with modifiers ('slept only five hours')", () => {
+    const transcript = "I slept only five hours yesterday and I have football practice today";
+    const result = parseVoiceTranscript(transcript);
+
+    assert.strictEqual(result.success, true);
+    assert.strictEqual(result.extracted.sleepHours, 5);
+    assert.strictEqual(result.extracted.activityType, "Football");
+  });
 });

@@ -35,11 +35,15 @@ export function VoiceCheckInModal({
   preferences = {},
   onUpdatePreferences,
   onReminderCreated,
+  latestRisk = null,
+  latestCheckIn = null,
+  sensorData = null,
 }) {
   const activeLang = preferences.preferredLanguage || "en";
   const [assistantTab, setAssistantTab] = useState("conversation"); // 'conversation' | 'checkin'
   const [isListening, setIsListening] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [liveTranscript, setLiveTranscript] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [capabilities] = useState(() => getSpeechCapabilities());
 
@@ -115,17 +119,44 @@ export function VoiceCheckInModal({
     setIsSpeaking(false);
   };
 
+  const proactiveAlert = React.useMemo(() => {
+    const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    if (sensorData?.riskLevel >= 2) {
+      return {
+        title: `Hardware Instability (${sensorData.riskName}) at ${nowTime}`,
+        detail: `Temperature ${sensorData.temperature?.toFixed?.(1) ?? sensorData.temperature}°C, Risk Level ${sensorData.riskLevel}. Stop high-heat exposure, hydrate immediately, and check sensor node.`,
+      };
+    }
+    if (latestRisk && (latestRisk.band === "RED" || latestRisk.band === "ORANGE" || latestRisk.score >= 50)) {
+      return {
+        title: `Elevated Recovery Risk (${latestRisk.score}/100 ${latestRisk.band}) at ${nowTime}`,
+        detail:
+          latestRisk.recommendations?.[0] ||
+          "Prioritize 8+ hours sleep, replenish post-workout carbs/protein, and reduce acute training load today.",
+      };
+    }
+    if (latestCheckIn && (latestCheckIn.performanceChange === "declined" || latestCheckIn.fatigue >= 8)) {
+      return {
+        title: `Stability & Fatigue Alert (Fatigue ${latestCheckIn.fatigue}/10) at ${nowTime}`,
+        detail: "Observed performance decline or high fatigue. Shift to active recovery (Zone 1) and hydrate with electrolytes.",
+      };
+    }
+    return null;
+  }, [latestRisk, latestCheckIn, sensorData]);
+
   const startListening = () => {
     if (isSpeaking) handleStopSpeaking();
 
     const meta = getLanguageMeta(activeLang);
     const rec = createSpeechRecognizer({
-      lang: preferences.voiceRecognitionLang || meta.bcp47,
+      lang: preferences.voiceRecognitionLang || (activeLang === "en" ? "en-IN" : meta.bcp47),
       onStart: () => {
         setIsListening(true);
+        setLiveTranscript("");
         setStatusMessage(`Listening (${meta.nativeName})... Speak naturally.`);
       },
       onInterim: (text) => {
+        setLiveTranscript(text);
         if (assistantTab === "conversation") {
           setChatInput(text);
         } else {
@@ -139,6 +170,7 @@ export function VoiceCheckInModal({
       onEnd: (finalText) => {
         setIsListening(false);
         if (finalText) {
+          setLiveTranscript(finalText);
           if (assistantTab === "conversation") {
             handleSendConversation(finalText);
           } else {
@@ -412,6 +444,33 @@ export function VoiceCheckInModal({
                 : "User-initiated tap-to-speak (no always-on background recording)."}
             </span>
           </div>
+
+          {proactiveAlert && (
+            <div className="proactive-risk-voice-banner">
+              <div>
+                <strong>
+                  <AlertTriangle size={14} /> {proactiveAlert.title}
+                </strong>
+                <p>{proactiveAlert.detail}</p>
+              </div>
+              {capabilities.hasSynthesis && (
+                <button
+                  type="button"
+                  className="secondary-button small-btn"
+                  onClick={() => speakResponse(`${proactiveAlert.title}. ${proactiveAlert.detail}`, activeLang)}
+                >
+                  <Volume2 size={13} /> Speak Alert
+                </button>
+              )}
+            </div>
+          )}
+
+          {isListening && (
+            <div className="live-transcript-preview">
+              <small>Live Speech Preview:</small>
+              <span>{liveTranscript || "Listening for speech..."}</span>
+            </div>
+          )}
 
           {statusMessage && <div className="voice-status-callout">{statusMessage}</div>}
 

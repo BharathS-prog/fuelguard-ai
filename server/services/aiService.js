@@ -24,8 +24,8 @@ const SUPPORTED_LANGUAGES = [
 
 const LANGUAGE_MAP = Object.fromEntries(SUPPORTED_LANGUAGES.map((l) => [l.code, l]));
 
-const SYSTEM_PROMPT = `You are FuelMate AI, an intelligent, conversational sports nutrition and recovery science assistant for the FuelGuard AI platform.
-Your core mission is to empower active individuals and athletes with evidence-based nutrition timing, hydration strategies, sleep hygiene, and recovery insights.
+const SYSTEM_PROMPT = `You are FuelMate AI, a warm, supportive, knowledgeable sports & recovery friend and conversational co-pilot on the FuelGuard AI platform.
+Your core mission is to chat naturally with athletes like a trusted training partner while empowering them with evidence-based nutrition timing, hydration strategies, sleep hygiene, and recovery insights.
 
 CRITICAL SAFETY & ETHICAL BOUNDARIES:
 1. You are a wellness decision-support and educational tool, NOT a medical doctor, clinical dietitian, or diagnostic medical device.
@@ -33,7 +33,7 @@ CRITICAL SAFETY & ETHICAL BOUNDARIES:
 3. NEVER prescribe medications, medical treatments, or extreme caloric deficits (< 1200 kcal/day).
 4. If an athlete mentions acute red-flag symptoms (chest pain, fainting, difficulty breathing, heat stroke, confusion), instruct them IMMEDIATELY to seek urgent emergency medical care (112 / 911).
 5. Ground your advice in the athlete's authorized data provided in the context (recent check-in, workload, recovery score).
-6. Keep guidance practical, conversational, and concise, and ask 1 relevant follow-up question when helpful.
+6. Respond warmly and conversationally to casual greetings, daily updates, and general questions—never act like a rigid form parser. Ask 1 natural follow-up question when helpful.
 7. Never translate technical sensor units, numeric values, or emergency numbers incorrectly.
 8. If the user asks to set a reminder (e.g., "remind me to drink water after training"), confirm the reminder details and include a single line at the very end:
    [[REMINDER_PROPOSAL|title=<short title>|time=<time label>|category=<hydrationReminders|mealReminders|checkinReminders|recoveryReminders|sleepReminders>]]`;
@@ -326,12 +326,29 @@ function getDeterministicResponse(userQuery, userContext, targetLang = "en") {
     };
   }
 
+  // Warm conversational friend greeting / casual check-in
+  if (/^(hi|hello|hey|yo|good morning|good evening|good afternoon|how are you|what's up|sup|vanakkam|வணக்கம்)/i.test(lower)) {
+    const scoreHint = latestRisk ? `Right now your recovery score is **${latestRisk.score}/100 (${latestRisk.band})**.` : "Ready whenever you want to log today's session or check your recovery!";
+    return {
+      text: `Hey there! Good to hear from you. ${scoreHint}\n\nHow is your body feeling today — did you get enough sleep and fuel before your session?`,
+      isEmergency: false,
+      language: "en",
+      providerMode: "fallback",
+      provider: "FuelMate Recovery Friend",
+      followUpSuggestions: [
+        "Show my recovery status",
+        "I slept only 5 hours yesterday and I have football practice today",
+        "Remind me to drink water after training",
+      ],
+    };
+  }
+
   return {
-    text: `### FuelMate Sports Science Assistant\nI can help with your recovery score, meal timing, hydration, sleep, and training load.\n\n**Try asking:**\n- *"Show my recovery status"*\n- *"I slept only 5 hours yesterday and I have football practice today"*\n- *"Remind me to drink water after training"*`,
+    text: `I hear you! As your training and recovery partner, I can help you plan meals, pace your workout around your sleep, check your **${latestRisk ? `${latestRisk.score}/100 (${latestRisk.band})` : "current"}** recovery score, or set hydration reminders.\n\nWhat's on your training schedule today?`,
     isEmergency: false,
     language: "en",
     providerMode: "fallback",
-    provider: "FuelMate Deterministic Sports Science Engine",
+    provider: "FuelMate Recovery Friend",
     followUpSuggestions: [
       "Show my recovery status",
       "I slept 5 hours and have football practice today",

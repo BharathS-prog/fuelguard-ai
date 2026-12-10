@@ -68,11 +68,13 @@ function parseVoiceTranscript(rawTranscript = "") {
   const recognizedFields = [];
 
   // 1. Sleep hours extraction
-  // Pattern: "slept (for) X hours", "X hours of sleep", "sleep was X hours"
-  const sleepRegex = /(?:slept|sleep|sleeping)(?:\s+for)?\s+(\d+(?:\.\d+)?|\w+)\s*(?:hours|hrs|hr)?/i;
+  // Handles: "slept only five hours", "slept for 5 hours", "5 hours of sleep", "5h sleep", "thookam 6 hours"
+  const sleepRegex =
+    /(?:slept|sleep|sleeping|got|had|thookam)(?:\s+(?:only|for|around|about|was|is))*\s+(\d+(?:\.\d+)?|\w+)\s*(?:hours|hrs|hr|h)?|(\d+(?:\.\d+)?|\w+)\s*(?:hours|hrs|hr|h)\s*(?:of\s+)?(?:sleep|thookam)/i;
   const sleepMatch = text.match(sleepRegex);
   if (sleepMatch) {
-    const hours = parseSpokenNumber(sleepMatch[1]);
+    const rawSleep = sleepMatch[1] || sleepMatch[2];
+    const hours = parseSpokenNumber(rawSleep);
     if (hours !== null && hours >= 0 && hours <= 24) {
       extracted.sleepHours = hours;
       recognizedFields.push("sleepHours");
@@ -82,23 +84,32 @@ function parseVoiceTranscript(rawTranscript = "") {
   }
 
   // 2. Skipped meals extraction
-  // Pattern: "skipped breakfast", "missed lunch", "no dinner", "skipped 2 meals"
+  // Pattern: "skipped breakfast", "missed lunch", "no dinner", "didn't eat breakfast", "kalai saapidala"
   const skipped = [];
-  if (text.includes("breakfast") && (text.includes("skipped") || text.includes("missed") || text.includes("no "))) {
+  if (
+    (text.includes("breakfast") && (text.includes("skipped") || text.includes("missed") || text.includes("no ") || text.includes("didn't eat") || text.includes("did not eat"))) ||
+    text.includes("kalai saapidala")
+  ) {
     skipped.push("Breakfast");
   }
-  if (text.includes("lunch") && (text.includes("skipped") || text.includes("missed") || text.includes("no "))) {
+  if (
+    (text.includes("lunch") && (text.includes("skipped") || text.includes("missed") || text.includes("no ") || text.includes("didn't eat") || text.includes("did not eat"))) ||
+    text.includes("mathiyam saapidala")
+  ) {
     skipped.push("Lunch");
   }
-  if (text.includes("dinner") && (text.includes("skipped") || text.includes("missed") || text.includes("no "))) {
+  if (
+    (text.includes("dinner") && (text.includes("skipped") || text.includes("missed") || text.includes("no ") || text.includes("didn't eat") || text.includes("did not eat"))) ||
+    text.includes("night saapidala")
+  ) {
     skipped.push("Dinner");
   }
-  if (text.includes("snacks") && text.includes("skipped")) {
+  if (text.includes("snacks") && (text.includes("skipped") || text.includes("missed"))) {
     skipped.push("Snacks");
   }
 
   // Generic skipped check (e.g., "skipped two meals")
-  const genericSkippedMatch = text.match(/skipped\s+(\d+|\w+)\s+meals?/i);
+  const genericSkippedMatch = text.match(/(?:skipped|missed)\s+(\d+|\w+)\s+meals?/i);
   if (genericSkippedMatch) {
     const count = parseSpokenNumber(genericSkippedMatch[1]);
     if (count !== null) {
@@ -113,12 +124,12 @@ function parseVoiceTranscript(rawTranscript = "") {
   }
 
   // 3. Workout duration & activity extraction
-  // Pattern: "trained [activity] for X minutes", "ran for 45 mins", "90 minutes football"
   const sports = [
     "football",
     "soccer",
     "basketball",
     "running",
+    "jogging",
     "gym",
     "weightlifting",
     "cycling",
@@ -128,25 +139,28 @@ function parseVoiceTranscript(rawTranscript = "") {
     "cricket",
     "athletics",
     "rowing",
+    "hiit",
+    "yoga",
+    "sprints",
+    "cardio",
+    "practice",
+    "training",
+    "workout",
+    "match",
   ];
 
   for (const s of sports) {
     if (text.includes(s)) {
-      extracted.activityType = s.charAt(0).toUpperCase() + s.slice(1);
+      extracted.activityType = s === "practice" || s === "training" || s === "workout" ? "Athletic Training" : s.charAt(0).toUpperCase() + s.slice(1);
       recognizedFields.push("activityType");
       break;
     }
   }
 
-  // Workout duration extraction
-  // Specific training patterns: "trained for 90 mins", "football for 90 minutes", "ran for 45 mins", "workout was 60 minutes"
-  const durationRegex =
-    /(?:trained|worked out|workout|training|session|ran|running|played|cardio|gym|lifting|exercise|[a-z]+)\s+(?:for\s+)?(\d+|\w+)\s*(minutes|mins|min|hours|hr|hrs)/i;
-  
   // Exclude sleep phrases from duration matching
-  const nonSleepText = text.replace(/(?:slept|sleep|sleeping)(?:\s+for)?\s+\d+\s*(?:hours|hrs|hr)?/gi, "");
-  
-  const durMatch = nonSleepText.match(/(?:trained|worked out|workout|training|session|ran|running|played|cardio|gym|exercise)?(?:\s+for)?\s+(\d+|\w+)\s*(minutes|mins|min|hours|hr|hrs)/i);
+  const nonSleepText = text.replace(/(?:slept|sleep|sleeping|got|had|thookam)(?:\s+(?:only|for|around|about|was|is))*\s+(?:\d+(?:\.\d+)?|\w+)\s*(?:hours|hrs|hr|h)?/gi, "");
+
+  const durMatch = nonSleepText.match(/(?:trained|worked out|workout|training|session|ran|running|played|cardio|gym|exercise|practice)?(?:\s+for)?\s+(\d+(?:\.\d+)?|\w+)\s*(minutes|mins|min|hours|hr|hrs)/i);
   if (durMatch) {
     const rawVal = durMatch[1];
     const unit = durMatch[2].toLowerCase();
@@ -160,8 +174,7 @@ function parseVoiceTranscript(rawTranscript = "") {
     }
   }
 
-  // 4. Fatigue extraction
-  // Pattern: "fatigue is 8", "fatigue at 7", "fatigue was eight"
+  // 4. Fatigue extraction (numeric OR qualitative)
   const fatigueRegex = /(?:fatigue|tiredness)(?:\s+is|\s+was|\s+level|\s+at)?\s+(\d+|\w+)/i;
   const fatigueMatch = text.match(fatigueRegex);
   if (fatigueMatch) {
@@ -169,13 +182,18 @@ function parseVoiceTranscript(rawTranscript = "") {
     if (fVal !== null && fVal >= 1 && fVal <= 10) {
       extracted.fatigue = fVal;
       recognizedFields.push("fatigue");
+    } else if (/(very|high|extreme|bayangara|exhausted)/i.test(text)) {
+      extracted.fatigue = 8;
+      recognizedFields.push("fatigue");
     } else {
       ambiguous.push({ field: "fatigue", raw: fatigueMatch[0], issue: "Fatigue score must be between 1 and 10" });
     }
+  } else if (/(exhausted|very tired|super tired|bayangara fatigue|feeling drained)/i.test(text)) {
+    extracted.fatigue = 8;
+    recognizedFields.push("fatigue");
   }
 
-  // 5. Soreness extraction
-  // Pattern: "soreness is 7", "soreness 6"
+  // 5. Soreness extraction (numeric OR qualitative)
   const sorenessRegex = /(?:soreness|muscle pain)(?:\s+is|\s+was|\s+level|\s+at)?\s+(\d+|\w+)/i;
   const sorenessMatch = text.match(sorenessRegex);
   if (sorenessMatch) {
@@ -184,10 +202,13 @@ function parseVoiceTranscript(rawTranscript = "") {
       extracted.soreness = sVal;
       recognizedFields.push("soreness");
     }
+  } else if (/(very sore|legs are sore|heavy soreness|muscle ache)/i.test(text)) {
+    extracted.soreness = 7;
+    recognizedFields.push("soreness");
   }
 
   // 6. Hydration
-  const hydrationRegex = /(\d+(?:\.\d+)?)\s*(?:liters|litres|l|bottles|glasses)\s*(?:of water|hydration)?/i;
+  const hydrationRegex = /(\d+(?:\.\d+)?)\s*(?:liters|litres|l|bottles|glasses)\b/i;
   const hydMatch = text.match(hydrationRegex);
   if (hydMatch) {
     let lit = Number.parseFloat(hydMatch[1]);

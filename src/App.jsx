@@ -300,6 +300,33 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (!latestRisk) return;
+    const isHighRisk = latestRisk.band === "RED" || latestRisk.band === "ORANGE" || latestRisk.score >= 50;
+    const latestCi = checkIns[0];
+    const isDeclined = latestCi?.performanceChange === "declined" || latestCi?.fatigue >= 8;
+
+    if (isHighRisk || isDeclined) {
+      const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      const metricSummary = isHighRisk
+        ? `Recovery Risk Score spiked to ${latestRisk.score}/100 (${latestRisk.band})`
+        : `Fatigue (${latestCi?.fatigue}/10) or Declined Performance detected`;
+      const actionGuidance =
+        latestRisk.recommendations?.[0] ||
+        "Hydrate with 500 mL electrolytes, prioritize 8+ hours of sleep, and lower training intensity today.";
+
+      dispatchVoiceOrVisualAlert({
+        eventKey: `risk-${latestRisk.id || latestRisk.score}-${latestCi?.fatigue || 0}`,
+        category: "riskChanges",
+        title: `Proactive Risk Alert (${nowStr})`,
+        message: `${metricSummary}. Guidance: ${actionGuidance}`,
+        isUrgent: latestRisk.band === "RED" || Boolean(latestRisk.isEmergency),
+        preferences: loadLocalPreferences(),
+        onVisualAlert: (alertObj) => setVisualToast(alertObj),
+      });
+    }
+  }, [latestRisk, checkIns]);
+
+  useEffect(() => {
     const classes = [
       `theme-${theme}`,
       `text-scale-${preferences.textSize || "normal"}`,
@@ -766,6 +793,9 @@ export function App() {
         preferences={preferences}
         onUpdatePreferences={handleUpdatePreferences}
         onReminderCreated={(reminders) => handleUpdatePreferences({ reminders })}
+        latestRisk={latestRisk}
+        latestCheckIn={checkIns[0] || null}
+        sensorData={sensorData}
       />
     </div>
   );
