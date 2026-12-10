@@ -58,7 +58,7 @@ import { NotificationsPage } from "./views/NotificationsPage";
 import { AdminHealthPage } from "./views/AdminHealthPage";
 import { MLWorkbenchPage } from "./views/MLWorkbenchPage";
 
-const WS_URL = "ws://localhost:3001";
+const WS_URL = import.meta.env.VITE_WS_URL || "ws://localhost:3002";
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -165,7 +165,7 @@ export function App() {
     } catch (err) {
       setConnected(false);
       setConnecting(false);
-      setWsError("Unable to establish WebSocket connection on port 3001.");
+      setWsError("Unable to establish WebSocket connection on port 3002.");
       return;
     }
 
@@ -236,7 +236,7 @@ export function App() {
       if (socketRef.current !== socket) return;
       setConnected(false);
       setConnecting(false);
-      setWsError("Sensor bridge offline. Ensure server is running on port 3001.");
+      setWsError("Sensor bridge offline. Ensure server is running on port 3002.");
     };
 
     socket.onclose = () => {
@@ -249,7 +249,7 @@ export function App() {
   useEffect(() => {
     connectWebSocket();
     // Preload sensor history buffer so waveforms display immediately
-    fetch("http://localhost:3001/api/history")
+    fetch("http://localhost:3002/api/history")
       .then((r) => r.json())
       .then((data) => {
         if (data.history && data.history.length > 0) {

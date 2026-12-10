@@ -32,7 +32,7 @@ export function WokwiMonitorPage({
 
   const injectSimulationPacket = async (riskLevel) => {
     try {
-      await fetch("http://localhost:3001/api/wokwi/simulate", {
+      await fetch("http://localhost:3002/api/wokwi/simulate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ riskLevel }),
@@ -133,7 +133,7 @@ export function WokwiMonitorPage({
         <div>
           <h2>ESP32 / Wokwi IoT Hardware Safety Monitor</h2>
           <p className="subtext">
-            Real-time WebSocket telemetry stream on port 3001 &bull; Serial JSON Protocol &bull; OLED Display Visualizer
+            Real-time WebSocket telemetry stream on port 3002 &bull; Serial JSON Protocol &bull; OLED Display Visualizer
           </p>
         </div>
 
@@ -321,7 +321,7 @@ export function WokwiMonitorPage({
             <div className="flow-step">
               <strong>03</strong>
               <span>Node Server</span>
-              <small>Port 3001 HTTP/WS</small>
+              <small>Port 3002 HTTP/WS</small>
             </div>
             <span className="flow-arrow">&rarr;</span>
             <div className="flow-step">

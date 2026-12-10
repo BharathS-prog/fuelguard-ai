@@ -33,11 +33,11 @@ router.get("/health", authenticateToken, requireRole(["admin"]), async (req, res
     },
     database: dbStatus,
     services: {
-      webSocketServer: { port: 3001, status: "ACTIVE", clients: 1 },
+      webSocketServer: { port: 3002, status: "ACTIVE", clients: 1 },
       riskRuleEngine: { status: "ACTIVE", version: "1.0.0-PROTOTYPE" },
       wearableAdapter: { status: "ACTIVE", normalizedTypes: 7 },
       aiAssistant: { status: "ACTIVE", mode: "DETERMINISTIC_SPORTS_SCIENCE" },
-      esp32SensorBridge: { status: "ACTIVE", endpoint: "/api/wokwi/data", streamPort: 3001 },
+      esp32SensorBridge: { status: "ACTIVE", endpoint: "/api/wokwi/data", streamPort: 3002 },
     },
   });
 });
@@ -74,7 +74,7 @@ router.get("/alerts", authenticateToken, requireRole(["admin"]), async (req, res
         severity: "info",
         category: "HARDWARE_IOT",
         title: "ESP32 Sensor Telemetry Stream Calibrated",
-        message: "DS18B20 temperature and MPU-6050 3-axis motion bridge connected on port 3001.",
+        message: "DS18B20 temperature and MPU-6050 3-axis motion bridge connected on port 3002.",
         timestamp: new Date(Date.now() - 7200000).toISOString(),
         status: "RESOLVED",
       },

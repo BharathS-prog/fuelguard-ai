@@ -62,11 +62,11 @@ export function AdminHealthPage() {
             inMemoryRecords: { users: 4, checkIns: 7, riskAssessments: 7, wearableObservations: 28 },
           },
           services: {
-            webSocketServer: { port: 3001, status: "ACTIVE", clients: 1 },
+            webSocketServer: { port: 3002, status: "ACTIVE", clients: 1 },
             riskRuleEngine: { status: "ACTIVE", version: "1.0.0-PROTOTYPE" },
             wearableAdapter: { status: "ACTIVE", normalizedTypes: 7 },
             aiAssistant: { status: "ACTIVE", mode: "DETERMINISTIC_SPORTS_SCIENCE" },
-            esp32SensorBridge: { status: "ACTIVE", endpoint: "/api/wokwi/data", streamPort: 3001 },
+            esp32SensorBridge: { status: "ACTIVE", endpoint: "/api/wokwi/data", streamPort: 3002 },
           },
         });
       }
@@ -146,7 +146,7 @@ export function AdminHealthPage() {
             severity: "info",
             category: "HARDWARE_IOT",
             title: "ESP32 Sensor Telemetry Stream Calibrated",
-            message: "DS18B20 temperature and MPU-6050 3-axis motion bridge connected on port 3001.",
+            message: "DS18B20 temperature and MPU-6050 3-axis motion bridge connected on port 3002.",
             timestamp: new Date(Date.now() - 3600000).toISOString(),
             status: "RESOLVED",
           },
@@ -225,7 +225,7 @@ export function AdminHealthPage() {
                 <div>
                   <h3 style={{ margin: 0 }}>FuelGuard Express Backend</h3>
                   <p style={{ margin: "2px 0 0", fontSize: "11px", color: "var(--text-muted)" }}>
-                    Uptime: {healthData ? `${Math.floor(healthData.uptimeSeconds / 60)} minutes` : "Online"} &bull; Port: 3001
+                    Uptime: {healthData ? `${Math.floor(healthData.uptimeSeconds / 60)} minutes` : "Online"} &bull; Port: 3002
                   </p>
                 </div>
               </div>
@@ -292,7 +292,7 @@ export function AdminHealthPage() {
             <div className="dash-card">
               <div className="card-header-row">
                 <span className="card-badge">TELEMETRY BUS</span>
-                <span className="status-pill active">WS PORT 3001 ACTIVE</span>
+                <span className="status-pill active">WS PORT 3002 ACTIVE</span>
               </div>
               <div className="admin-hero-stat">
                 <Radio size={24} className="icon-pink" />

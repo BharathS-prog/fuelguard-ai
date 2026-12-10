@@ -10,7 +10,7 @@ function getEnv(key, defaultValue = "") {
 }
 
 const config = Object.freeze({
-  PORT: Number.parseInt(getEnv("PORT", "3001"), 10) || 3001,
+  PORT: Number.parseInt(getEnv("PORT", "3002"), 10) || 3002,
   NODE_ENV: getEnv("NODE_ENV", "development"),
   CORS_ORIGIN: getEnv("CORS_ORIGIN", "http://localhost:5173"),
   MONGODB_URI: getEnv("MONGODB_URI", ""),
@@ -20,7 +20,7 @@ const config = Object.freeze({
   GEMINI_API_KEY: getEnv("GEMINI_API_KEY", ""),
   EMERGENCY_PHONE_DEFAULT: getEnv("EMERGENCY_PHONE_DEFAULT", "112"),
   WOKWI_SERIAL_PORT: getEnv("WOKWI_SERIAL_PORT", "rfc2217://localhost:4000"),
-  WOKWI_NODE_ENDPOINT: getEnv("WOKWI_NODE_ENDPOINT", "http://localhost:3001/api/wokwi/data"),
+  WOKWI_NODE_ENDPOINT: getEnv("WOKWI_NODE_ENDPOINT", "http://localhost:3002/api/wokwi/data"),
   DEMO_MODE: getEnv("DEMO_MODE", "true").toLowerCase() === "true",
   isProduction: getEnv("NODE_ENV", "development") === "production",
 });

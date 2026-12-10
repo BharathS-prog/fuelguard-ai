@@ -113,7 +113,7 @@ export function WearablesPage({ onNavigate }) {
             <Cpu size={36} className="icon-pink" />
             <div>
               <h3>ESP32 Physical Safety Node</h3>
-              <p>Port 3001 &bull; Serial Bridge &bull; OLED Display</p>
+              <p>Port 3002 &bull; Serial Bridge &bull; OLED Display</p>
             </div>
           </div>
 

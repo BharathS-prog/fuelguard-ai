@@ -19,7 +19,7 @@ except ImportError:
     sys.exit(1)
 
 DEFAULT_WOKWI_PORT = "rfc2217://localhost:4000"
-DEFAULT_NODE_URL = "http://localhost:3001/api/wokwi/data"
+DEFAULT_NODE_URL = "http://localhost:3002/api/wokwi/data"
 
 def parse_args():
     parser = argparse.ArgumentParser(description="FuelGuard AI ESP32 Wokwi Serial Bridge")
