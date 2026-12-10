@@ -32,7 +32,7 @@ export function WokwiMonitorPage({
 
   const injectSimulationPacket = async (riskLevel) => {
     try {
-      await fetch("http://localhost:3002/api/wokwi/simulate", {
+      await fetch("/api/wokwi/simulate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ riskLevel }),

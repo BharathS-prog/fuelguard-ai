@@ -58,7 +58,9 @@ import { NotificationsPage } from "./views/NotificationsPage";
 import { AdminHealthPage } from "./views/AdminHealthPage";
 import { MLWorkbenchPage } from "./views/MLWorkbenchPage";
 
-const WS_URL = import.meta.env.VITE_WS_URL || "ws://localhost:3002";
+const WS_URL =
+  import.meta.env.VITE_WS_URL ||
+  `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}`;
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -249,7 +251,7 @@ export function App() {
   useEffect(() => {
     connectWebSocket();
     // Preload sensor history buffer so waveforms display immediately
-    fetch("http://localhost:3002/api/history")
+    fetch("/api/history")
       .then((r) => r.json())
       .then((data) => {
         if (data.history && data.history.length > 0) {

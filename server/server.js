@@ -12,6 +12,8 @@
 
 const express = require("express");
 const http = require("http");
+const path = require("path");
+const fs = require("fs");
 const WebSocket = require("ws");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -85,9 +87,9 @@ app.use(express.urlencoded({ extended: true }));
 app.use("/api", apiLimiter);
 
 // ============================================================
-// EXACT BACKWARD COMPATIBLE ROOT ENDPOINT
+// API STATUS ENDPOINT
 // ============================================================
-app.get("/", (req, res) => {
+app.get("/api/status", (req, res) => {
   res.json({
     status: "FuelGuard AI server running",
     platform: "FuelGuard AI Enterprise Platform",
@@ -130,6 +132,18 @@ app.use("/api/notifications", notificationRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/ml", mlRoutes);
 app.use("/api/preferences", preferencesRoutes);
+
+// Serve built React frontend on the same port
+const distDir = path.resolve(__dirname, "../dist");
+if (fs.existsSync(distDir)) {
+  app.use(express.static(distDir));
+  app.use((req, res, next) => {
+    if (req.method === "GET" && !req.path.startsWith("/api")) {
+      return res.sendFile(path.join(distDir, "index.html"));
+    }
+    return next();
+  });
+}
 
 // Error handling middleware
 app.use(notFoundHandler);

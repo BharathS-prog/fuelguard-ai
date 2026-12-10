@@ -3,7 +3,7 @@
  * Manages JWT authentication headers, API requests, and safe mock fallbacks.
  */
 
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:3002/api";
+const API_BASE = import.meta.env.VITE_API_URL || "/api";
 
 export function getStoredToken() {
   return localStorage.getItem("fuelguard_token") || "";
