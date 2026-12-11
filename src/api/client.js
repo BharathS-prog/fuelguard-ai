@@ -105,13 +105,14 @@ export const api = {
 
   // AI & Voice
   chatAI: (message, history = [], options = {}) =>
-    apiRequest("/ai/chat", {
+    apiRequest("/chat", {
       method: "POST",
       body: {
         message,
         history,
         preferredLanguage: options.preferredLanguage || "en",
         mode: options.mode || "chat",
+        clientContext: options.clientContext || {},
       },
     }),
   getSupportedLanguages: () => apiRequest("/ai/languages"),

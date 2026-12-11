@@ -22,25 +22,23 @@ import { createSpeechRecognizer, speakText, stopSpeaking } from "../services/voi
 
 function getWelcomeMessage(lang) {
   if (lang === "ta") {
-    return "வணக்கம்! நான் FuelMate AI. உங்கள் உணவு நேரம், நீர்ச்சத்து (hydration), தூக்கம் மற்றும் recovery score குறித்து தமிழில் அல்லது ஆங்கிலத்தில் கேட்கலாம்.";
+    return "வணக்கம்! நான் FuelMate AI (Gemini). உங்கள் உடற்பயிற்சி, தூக்கம், ஊட்டச்சத்து அல்லது பொதுவான கேள்விகள் எதுவாக இருந்தாலும் கேட்கலாம்.";
   }
-  return "Hello! I am FuelMate AI. Ask me about your recovery score, meal timing, hydration, sleep, or ask me to set a reminder.";
+  return "Hi! I am FuelMate AI powered by Gemini. Ask me anything — from general health and everyday questions to your live FuelGuard recovery metrics.";
 }
 
 function getQuickQuestions(lang) {
   if (lang === "ta") {
     return [
+      { label: "இதய துடிப்பு?", query: "சரியான இதய துடிப்பு எண்ணிக்கை என்ன?" },
       { label: "Recovery நிலை", query: "என் recovery நிலை என்ன?" },
-      { label: "பயிற்சிக்குப் பின் உணவு", query: "பயிற்சிக்குப் பிறகு என்ன சாப்பிடலாம்?" },
-      { label: "தண்ணீர் நினைவூட்டல்", query: "பயிற்சிக்குப் பிறகு தண்ணீர் குடிக்க நினைவூட்டு" },
-      { label: "5 மணி நேர தூக்கம்", query: "நேற்று 5 மணி நேரம் மட்டுமே தூங்கினேன், இன்று பயிற்சி உள்ளது" },
+      { label: "சோர்வு & தூக்கம்", query: "எனக்கு ரொம்ப சோர்வா இருக்கு. தூக்கமே வரமாட்டேங்குது" },
     ];
   }
   return [
-    { label: "Explain Recovery Score", query: "Show my recovery status" },
-    { label: "5h Sleep + Practice", query: "I slept only 5 hours yesterday and I have football practice today" },
+    { label: "My Recovery", query: "How is my recovery looking right now?" },
+    { label: "Feeling Tired", query: "So tired and so much body pain today" },
     { label: "Remind Hydration", query: "Remind me to drink water after training" },
-    { label: "Post-Workout Fuel", query: "What should I eat after training?" },
   ];
 }
 
@@ -218,6 +216,7 @@ export function FuelMateDrawer({
       const res = await api.chatAI(text.trim(), historyPayload, {
         preferredLanguage: activeLang,
         mode: "chat",
+        clientContext: currentContext,
       });
       if (res && res.success && res.response) {
         const assistantMessage = {
@@ -225,9 +224,8 @@ export function FuelMateDrawer({
           role: "assistant",
           text: res.response.text,
           language: res.response.language || activeLang,
-          provider: res.response.provider || "FuelMate Sports AI",
-          providerMode: res.response.providerMode || "fallback",
-          providerError: res.response.providerError,
+          provider: res.response.provider || "Gemini 2.5 Flash",
+          providerMode: res.response.providerMode || "gemini",
           isEmergency: res.response.isEmergency,
           pendingAction: res.response.pendingAction || null,
           followUpSuggestions: res.response.followUpSuggestions || [],
@@ -235,7 +233,7 @@ export function FuelMateDrawer({
         };
         setMessages((prev) => [...prev, assistantMessage]);
       } else {
-        throw new Error("Empty response from FuelMate AI endpoint.");
+        throw new Error(res?.error || "Empty response from Gemini AI endpoint.");
       }
     } catch (err) {
       setMessages((prev) => [
@@ -243,8 +241,8 @@ export function FuelMateDrawer({
         {
           id: `err-${Date.now()}`,
           role: "assistant",
-          text: `Unable to reach FuelMate backend (${err.message}). Please ensure the server on port 3001 is running and retry.`,
-          provider: "Connection Error",
+          text: `⚠️ **Gemini AI Unavailable:** ${err.message}\n\nPlease configure a valid \`GEMINI_API_KEY\` in \`.env.local\` or \`server/.env\` and restart the server.`,
+          provider: "Gemini Diagnostic",
           providerMode: "error",
           isError: true,
           timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),

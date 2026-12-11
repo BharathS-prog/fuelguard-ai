@@ -124,6 +124,7 @@ app.use("/api/checkins", checkInRoutes);
 app.use("/api/risk", riskRoutes);
 app.use("/api/wearables", wearableRoutes);
 app.use("/api/ai", aiRoutes);
+app.use("/api", aiRoutes); // Exposes /api/chat alongside /api/ai/chat
 app.use("/api/voice", voiceRoutes);
 app.use("/api/professional", professionalRoutes);
 app.use("/api/reports", reportRoutes);

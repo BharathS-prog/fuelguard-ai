@@ -1,6 +1,6 @@
 /**
  * FuelGuard AI - FuelMate Conversational AI Assistant Routes
- * Supports multilingual text & conversational voice queries with context preservation.
+ * Wires directly to Gemini 2.5 Flash with honest diagnostic errors when unconfigured/unavailable.
  */
 const express = require("express");
 const { authenticateOptional } = require("../middleware/auth");
@@ -10,7 +10,7 @@ const Storage = require("../models/storage");
 
 const router = express.Router();
 
-// GET /api/ai/languages - Return supported languages & provider capability status
+// GET /api/ai/languages - Return supported languages
 router.get("/languages", (req, res) => {
   res.json({
     success: true,
@@ -18,10 +18,16 @@ router.get("/languages", (req, res) => {
   });
 });
 
-// POST /api/ai/chat - Send message to FuelMate (works authenticated or in guest/demo mode)
-router.post("/chat", authenticateOptional, aiLimiter, async (req, res, next) => {
+// POST /api/ai/chat (and /api/chat) - Send message to Gemini 2.5 Flash
+router.post("/chat", authenticateOptional, aiLimiter, async (req, res) => {
   try {
-    const { message, history = [], preferredLanguage = "en", mode = "chat" } = req.body || {};
+    const {
+      message,
+      history = [],
+      preferredLanguage = "en",
+      mode = "chat",
+      clientContext = {},
+    } = req.body || {};
 
     if (!message || typeof message !== "string" || !message.trim()) {
       return res.status(400).json({ success: false, error: "Query message is required." });
@@ -30,6 +36,7 @@ router.post("/chat", authenticateOptional, aiLimiter, async (req, res, next) => 
     const response = await chatWithFuelMate(req.user.id, message.trim(), history, {
       preferredLanguage,
       mode,
+      clientContext,
     });
 
     await Storage.recordAuditLog({
@@ -50,7 +57,12 @@ router.post("/chat", authenticateOptional, aiLimiter, async (req, res, next) => 
       response,
     });
   } catch (err) {
-    next(err);
+    const status = err.statusCode || 502;
+    res.status(status).json({
+      success: false,
+      errorCode: err.errorCode || "AI_PROVIDER_ERROR",
+      error: err.message || "Unable to reach Gemini AI service.",
+    });
   }
 });
 

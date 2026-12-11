@@ -781,7 +781,7 @@ export function App() {
       <FuelMateDrawer
         isOpen={fuelMateOpen}
         onClose={() => setFuelMateOpen(false)}
-        currentContext={{ latestCheckIn: checkIns[0] || null, latestRisk }}
+        currentContext={{ latestCheckIn: checkIns[0] || null, latestRisk, sensorData }}
         preferences={preferences}
         onUpdatePreferences={handleUpdatePreferences}
         onReminderCreated={(reminders) => handleUpdatePreferences({ reminders })}

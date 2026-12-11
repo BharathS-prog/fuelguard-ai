@@ -29,10 +29,20 @@ export function DashboardPage({
 }) {
   const latestCheckIn = checkIns[0] || null;
 
-  const score = latestRisk ? latestRisk.score : 0;
-  const band = latestRisk ? latestRisk.band : "GREEN";
-  const bandName = latestRisk ? latestRisk.bandName : "Optimal Recovery";
-  const bandColor = latestRisk?.bandColor || (band === "RED" ? "#ef4444" : band === "ORANGE" ? "#f97316" : band === "YELLOW" ? "#f59e0b" : "#10b981");
+  const hasCalibratedData = Boolean(
+    latestRisk &&
+      (checkIns.length > 0 ||
+        latestRisk.score > 0 ||
+        (latestRisk.contributingFactors?.length || 0) > 0)
+  );
+
+  const score = hasCalibratedData ? latestRisk.score : 0;
+  const band = hasCalibratedData ? latestRisk.band : "CALIBRATING";
+  const bandName = hasCalibratedData ? latestRisk.bandName : "Baseline Calibration Pending";
+  const bandColor = !hasCalibratedData
+    ? "#38bdf8"
+    : latestRisk?.bandColor ||
+      (band === "RED" ? "#ef4444" : band === "ORANGE" ? "#f97316" : band === "YELLOW" ? "#f59e0b" : "#10b981");
 
   // Circular gauge parameters
   const radius = 64;
@@ -134,9 +144,9 @@ export function DashboardPage({
             {/* Elevated 3D Inner Pedestal */}
             <div className="score-dial-pedestal-3d">
               <span className="score-number-3d" style={{ color: bandColor }}>
-                {score}
+                {hasCalibratedData ? score : "--"}
               </span>
-              <span className="score-max-3d">/ 100</span>
+              <span className="score-max-3d">{hasCalibratedData ? "/ 100" : "PENDING"}</span>
               <span className="score-band-tag-3d" style={{ borderColor: `${bandColor}55`, color: bandColor }}>
                 {band}
               </span>
@@ -146,8 +156,10 @@ export function DashboardPage({
           <div className="score-status-footer text-center">
             <strong>{bandName}</strong>
             <p>
-              {latestRisk?.description ||
-                "Maintain nutritional regularity, electrolyte balance, and scheduled restorative sleep."}
+              {hasCalibratedData
+                ? latestRisk?.description ||
+                  "Maintain nutritional regularity, electrolyte balance, and scheduled restorative sleep."
+                : "Log your first daily check-in or connect active telemetry to calibrate your baseline recovery score."}
             </p>
           </div>
         </div>

@@ -2,57 +2,58 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const {
   detectLanguage,
-  getDeterministicResponse,
+  extractGeminiMetaTags,
+  stripMarkdownForSpeech,
+  buildBiometricContext,
+  chatWithFuelMate,
   SUPPORTED_LANGUAGES,
 } = require("../services/aiService");
 
-describe("Multilingual & Conversational FuelMate AI - Unit Tests", () => {
-  it("Detects Tamil script and Tanglish reliably", () => {
-    assert.equal(detectLanguage("என் recovery நிலை என்ன?", "en"), "ta");
+describe("Gemini 2.5 Flash Multilingual AI Service - Unit Tests", () => {
+  it("Detects Tamil, Hindi, Telugu, Malayalam, Kannada, and Tanglish reliably", () => {
+    assert.equal(detectLanguage("சரியான இதய துடிப்பு எண்ணிக்கை என்ன?", "en"), "ta");
+    assert.equal(detectLanguage("எனக்கு ரொம்ப சோர்வா இருக்கு. தூக்கமே வரமாட்டேங்குது", "en"), "ta");
     assert.equal(detectLanguage("Kalai saapidala, thookam 5 hours", "en"), "ta");
-    assert.equal(detectLanguage("Show my recovery status", "en"), "en");
     assert.equal(detectLanguage("मेरा रिकवरी स्कोर क्या है?", "en"), "hi");
-  });
-
-  it("Handles conversational sleep + training query in English and Tamil", () => {
-    const enRes = getDeterministicResponse(
-      "I slept only 5 hours yesterday and I have football practice today",
-      {},
-      "en"
-    );
-    assert.match(enRes.text, /5 hours/i);
-    assert.match(enRes.text, /Follow-up/i);
-
-    const taRes = getDeterministicResponse(
-      "நேற்று 5 மணி நேரம் மட்டுமே தூங்கினேன், இன்று கால்பந்து பயிற்சி உள்ளது",
-      {},
-      "ta"
-    );
-    assert.equal(taRes.language, "ta");
-    assert.match(taRes.text, /5 மணி நேரம்/);
-  });
-
-  it("Proposes a confirmation-gated reminder when asked to remind", () => {
-    const res = getDeterministicResponse("Remind me to drink water after training", {}, "en");
-    assert.ok(res.pendingAction);
-    assert.equal(res.pendingAction.type, "CREATE_REMINDER");
-    assert.equal(res.pendingAction.category, "hydrationReminders");
-  });
-
-  it("Triggers emergency safety escalation in both English and Tamil", () => {
-    const enEmergency = getDeterministicResponse("I have chest pain during training", {}, "en");
-    assert.equal(enEmergency.isEmergency, true);
-    assert.match(enEmergency.text, /112/);
-
-    const taEmergency = getDeterministicResponse("எனக்கு நெஞ்சு வலி வருகிறது", {}, "ta");
-    assert.equal(taEmergency.isEmergency, true);
-    assert.match(taEmergency.text, /112/);
-  });
-
-  it("Honesty check: flags unconfigured Gemini provider for non-fallback languages", () => {
-    const hiRes = getDeterministicResponse("मेरा स्कोर बताओ", {}, "hi");
-    assert.equal(hiRes.providerMode, "fallback");
-    assert.match(hiRes.text, /GEMINI_API_KEY/);
+    assert.equal(detectLanguage("Doing bro", "en"), "en");
     assert.ok(SUPPORTED_LANGUAGES.length >= 8);
+  });
+
+  it("Extracts dynamic follow-up chips and reminder proposals from Gemini output", () => {
+    const raw =
+      "Drink 500ml water with electrolytes after training.\n[[REMINDER_PROPOSAL|title=Drink water|time=After training|category=hydrationReminders]]\n[[FOLLOWUPS|What electrolytes should I use?|How much sleep tonight?]]";
+    const parsed = extractGeminiMetaTags(raw);
+
+    assert.equal(parsed.cleanText, "Drink 500ml water with electrolytes after training.");
+    assert.equal(parsed.pendingAction.type, "CREATE_REMINDER");
+    assert.equal(parsed.pendingAction.title, "Drink water");
+    assert.deepEqual(parsed.followUpSuggestions, [
+      "What electrolytes should I use?",
+      "How much sleep tonight?",
+    ]);
+  });
+
+  it("Strips markdown punctuation cleanly for natural TTS speech output", () => {
+    const spoken = stripMarkdownForSpeech("### Recovery Tip\n- **Drink water** and *rest* `8 hrs`.");
+    assert.equal(spoken, "Recovery Tip Drink water and rest 8 hrs.");
+  });
+
+  it("Flags uncalibrated 0/100 metrics as calibration pending instead of optimal", () => {
+    const ctx = buildBiometricContext({
+      latestCheckIn: null,
+      latestRisk: { score: 0, band: "GREEN", bandName: "Optimal" },
+      clientContext: {},
+      langMeta: { name: "English", nativeName: "English" },
+    });
+    assert.match(ctx, /Baseline calibration pending/i);
+  });
+
+  it("Rejects with GEMINI_NOT_CONFIGURED diagnostic error when GEMINI_API_KEY is missing", async () => {
+    if (!process.env.GEMINI_API_KEY) {
+      await assert.rejects(
+        () => chatWithFuelMate("demo-athlete-alex", "Hello", []),
+        (err) => err.errorCode === "GEMINI_NOT_CONFIGURED" && err.statusCode === 503
+      );
+    }
   });
 });

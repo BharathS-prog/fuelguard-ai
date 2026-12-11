@@ -43,9 +43,15 @@ export function VoiceCheckInModal({
   const [assistantTab, setAssistantTab] = useState("conversation"); // 'conversation' | 'checkin'
   const [isListening, setIsListening] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [autoListen, setAutoListen] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [capabilities] = useState(() => getSpeechCapabilities());
+  const autoListenRef = useRef(false);
+
+  useEffect(() => {
+    autoListenRef.current = autoListen;
+  }, [autoListen]);
 
   // Conversational Assistant State
   const [chatInput, setChatInput] = useState("");
@@ -103,13 +109,20 @@ export function VoiceCheckInModal({
     }
   }, [conversation, isOpen]);
 
-  const speakResponse = (text, langOverride) => {
+  const speakResponse = (text, langOverride, allowAutoLoop = false) => {
     speakText(text, {
       language: langOverride || activeLang,
       voiceURI: preferences.ttsVoiceURI,
       rate: preferences.ttsSpeed || 1.0,
       onStart: () => setIsSpeaking(true),
-      onEnd: () => setIsSpeaking(false),
+      onEnd: () => {
+        setIsSpeaking(false);
+        if (allowAutoLoop && autoListenRef.current && capabilities.hasRecognition) {
+          setTimeout(() => {
+            startListening();
+          }, 350);
+        }
+      },
       onError: () => setIsSpeaking(false),
     });
   };
@@ -225,12 +238,14 @@ export function VoiceCheckInModal({
       const res = await api.chatAI(text, historyPayload, {
         preferredLanguage: activeLang,
         mode: "voice",
+        clientContext: { latestCheckIn, latestRisk, sensorData },
       });
       if (res?.success && res.response) {
         const botTurn = {
           id: `a-${Date.now()}`,
           role: "assistant",
           text: res.response.text,
+          spokenText: res.response.spokenText || res.response.text,
           language: res.response.language || activeLang,
           provider: res.response.provider,
           isEmergency: res.response.isEmergency,
@@ -239,13 +254,13 @@ export function VoiceCheckInModal({
         };
         setConversation((prev) => [...prev, botTurn]);
         if (capabilities.hasSynthesis) {
-          speakResponse(botTurn.text, botTurn.language);
+          speakResponse(botTurn.spokenText, botTurn.language, true);
         }
       } else {
-        throw new Error("Assistant response unavailable.");
+        throw new Error(res?.error || "Gemini AI response unavailable.");
       }
     } catch (err) {
-      setStatusMessage(`Assistant error: ${err.message}. Check backend connection and retry.`);
+      setStatusMessage(`Gemini AI Diagnostic: ${err.message}`);
     } finally {
       setChatLoading(false);
     }
@@ -396,6 +411,15 @@ export function VoiceCheckInModal({
             <span>
               Voice Playback: <strong>{capabilities.hasSynthesis ? "Supported" : "Text Only"}</strong>
             </span>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={autoListen}
+                onChange={(e) => setAutoListen(e.target.checked)}
+                disabled={!capabilities.hasRecognition}
+              />
+              <span>Auto-Listen after speaking</span>
+            </label>
           </div>
 
           {/* Audio Visualizer & Mic Stage */}

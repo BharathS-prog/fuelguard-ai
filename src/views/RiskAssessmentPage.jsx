@@ -4,9 +4,16 @@ import { Shield, AlertTriangle, CheckCircle, HelpCircle, FileText, Info } from "
 export function RiskAssessmentPage({ latestRisk, checkIns = [] }) {
   const latestCheckIn = checkIns[0] || {};
 
-  const score = latestRisk ? latestRisk.score : 0;
-  const band = latestRisk ? latestRisk.band : "GREEN";
-  const bandName = latestRisk ? latestRisk.bandName : "Optimal Recovery";
+  const hasCalibratedData = Boolean(
+    latestRisk &&
+      (checkIns.length > 0 ||
+        latestRisk.score > 0 ||
+        (latestRisk.contributingFactors?.length || 0) > 0)
+  );
+
+  const score = hasCalibratedData ? latestRisk.score : "--";
+  const band = hasCalibratedData ? latestRisk.band : "CALIBRATING";
+  const bandName = hasCalibratedData ? latestRisk.bandName : "Baseline Calibration Pending";
   const factors = latestRisk?.contributingFactors || [];
   const missingData = latestRisk?.missingDataFactors || [];
   const recommendations = latestRisk?.recommendations || [];

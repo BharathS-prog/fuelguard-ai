@@ -59,11 +59,14 @@ export function speakText(text, options = {}) {
 
   try {
     window.speechSynthesis.cancel();
-    // Strip markdown symbols so TTS reads naturally
+    // Strip markdown symbols so TTS sounds completely natural without reading punctuation aloud
     const cleanText = String(text)
-      .replace(/[#*`_~>|]/g, "")
+      .replace(/```[\s\S]*?```/g, "")
+      .replace(/[#*_`~>|]/g, "")
+      .replace(/^\s*[-•]\s+/gm, "")
       .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
       .replace(/\n+/g, ". ")
+      .replace(/\s{2,}/g, " ")
       .trim();
 
     const utterance = new window.SpeechSynthesisUtterance(cleanText);
