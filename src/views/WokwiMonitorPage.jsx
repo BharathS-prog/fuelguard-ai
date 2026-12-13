@@ -25,6 +25,7 @@ export function WokwiMonitorPage({
   // Trigger fade-in animation after component mounts
   const [animate, setAnimate] = useState(false);
   const [streamActive, setStreamActive] = useState(false);
+  const [simError, setSimError] = useState("");
 
   useEffect(() => {
     setAnimate(true);
@@ -32,13 +33,19 @@ export function WokwiMonitorPage({
 
   const injectSimulationPacket = async (riskLevel) => {
     try {
-      await fetch("/api/wokwi/simulate", {
+      const res = await fetch("/api/wokwi/simulate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ riskLevel }),
       });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.error || `Simulation failed (HTTP ${res.status})`);
+      }
+      setSimError("");
     } catch (e) {
-      console.warn("Simulation inject notice:", e);
+      setSimError(e.message || "Unable to reach simulation endpoint.");
+      setStreamActive(false);
     }
   };
 
@@ -150,10 +157,10 @@ export function WokwiMonitorPage({
         </div>
       </div>
 
-      {error && (
+      {(error || simError) && (
         <div className="auth-alert-box error">
           <AlertTriangle size={16} />
-          <span>{error}</span>
+          <span>{simError || error}</span>
         </div>
       )}
 

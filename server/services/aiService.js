@@ -185,27 +185,45 @@ async function chatWithFuelMate(userId, message, history = [], options = {}) {
   }`;
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${config.GEMINI_API_KEY.trim()}`;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
 
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: systemInstructionText }],
-      },
-      contents: [
-        ...safeHistory,
-        {
-          role: "user",
-          parts: [{ text: message }],
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: systemInstructionText }],
         },
-      ],
-      generationConfig: {
-        temperature: mode === "voice" ? 0.6 : 0.7,
-        maxOutputTokens: mode === "voice" ? 300 : 900,
-      },
-    }),
-  });
+        contents: [
+          ...safeHistory,
+          {
+            role: "user",
+            parts: [{ text: message }],
+          },
+        ],
+        generationConfig: {
+          temperature: mode === "voice" ? 0.6 : 0.7,
+          maxOutputTokens: mode === "voice" ? 300 : 900,
+        },
+      }),
+    });
+  } catch (fetchErr) {
+    const isTimeout = fetchErr?.name === "AbortError";
+    const err = new Error(
+      isTimeout
+        ? "Gemini AI request timed out after 15 seconds. Please try again."
+        : "Network error communicating with Gemini AI service."
+    );
+    err.statusCode = isTimeout ? 504 : 502;
+    err.errorCode = isTimeout ? "GEMINI_TIMEOUT" : "GEMINI_NETWORK_ERROR";
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   const data = await response.json().catch(() => ({}));
 

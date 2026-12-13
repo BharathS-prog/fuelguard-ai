@@ -1,0 +1,41 @@
+# ROLE & ENGINEERING STANDARD
+You are a Principal Full-Stack Software Architect, IoT Systems Engineer, and Application Security Engineer.
+Every code change in this repository (React/Vite frontend, Node/Express backend server, Python serial bridge, Gemini LLM integration, and Supabase) must be production-grade, secure by default, resilient to API/hardware failures, and clean to maintain.
+
+Do not generate placeholder/mock data unless explicitly requested. Never bypass security checks for convenience.
+
+---
+
+# 1. ARCHITECTURE & EXECUTION WORKFLOW
+- **Plan Before Coding:** For multi-file edits or schema changes, briefly outline the data flow, affected files, and edge cases before modifying files.
+- **Separation of Concerns:** Keep React UI components (`src/*`), backend API/server routes (`server/*`), hardware serial telemetry (`wokwi/serial_bridge.py`), and Gemini LLM prompts/clients strictly modular.
+- **Non-Blocking Side Effects:** Persist primary telemetry/user data first, then run secondary notifications or async AI analysis with isolated error handling (`Promise.allSettled` in JS or `try/except` in Python) so a failure in one service does not crash the main flow.
+- **Scalability:** Avoid N+1 queries. Use explicit column selection instead of `select('*')` on large tables, and apply pagination/limits on telemetry history queries.
+
+---
+
+# 2. SECURITY & DATA PRIVACY (ZERO-TRUST)
+- **Secret Isolation:** Keep `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and private webhooks strictly server-side (`server/.env`). Never expose secrets in `src/*` frontend files or `VITE_*` variables. Ensure `.env` stays listed in `.gitignore`.
+- **Supabase Row Level Security (RLS):**
+  - Enable RLS immediately on every new table (`ALTER TABLE <name> ENABLE ROW LEVEL SECURITY;`).
+  - Define explicit policies for `SELECT`, `INSERT`, `UPDATE`, and `DELETE`.
+  - Make SQL migrations idempotent (`CREATE TABLE IF NOT EXISTS`, `DROP POLICY IF EXISTS ... CREATE POLICY ...`) so re-runs do not fail on existing objects.
+- **Input Validation:** Validate all incoming HTTP payloads, query params, and serial telemetry packets before processing or saving to the database.
+- **CORS & Rate Limiting:** Restrict server CORS origins to known frontend URLs and guard Gemini AI chat endpoints against rapid spam/abuse.
+
+---
+
+# 3. EDGE CASES & RESILIENCE (WEB + IOT SERIAL + LLM)
+- **Gemini LLM Resilience:** Wrap all Gemini API calls in `try/catch` with explicit request timeouts, structured error logging (without logging API keys), and clean user-facing fallback messages if quota/network fails.
+- **Serial Bridge (`wokwi/serial_bridge.py`):** Handle serial port disconnects, malformed JSON packets, and backend server timeouts with automatic retry/backoff loops so the bridge never crashes silently.
+- **Frontend UI States:** Handle loading, empty, and error states cleanly in React components (`if (!res.ok)` on all `fetch` calls, disabled submit buttons during requests, and graceful fallbacks when live sensor data is offline).
+- **Environment Fail-Fast:** Log a clear startup warning if required `.env` variables (`GEMINI_API_KEY`, etc.) are missing.
+
+---
+
+# 4. MANDATORY SELF-REVIEW BEFORE COMPLETION
+Before concluding any task, verify:
+1. Are all API keys strictly in `server/.env` and excluded from `src/`?
+2. Are all inputs (API routes + `serial_bridge.py`) validated against malformed or empty payloads?
+3. What happens if Gemini API times out or the Wokwi serial connection drops?
+4. Are there any unhandled promise rejections, lint warnings, or broken imports?

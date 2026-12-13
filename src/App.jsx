@@ -252,7 +252,12 @@ export function App() {
     connectWebSocket();
     // Preload sensor history buffer so waveforms display immediately
     fetch("/api/history")
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) {
+          throw new Error(`HTTP ${r.status}`);
+        }
+        return r.json();
+      })
       .then((data) => {
         if (data.history && data.history.length > 0) {
           setSensorHistory(data.history);
@@ -263,7 +268,9 @@ export function App() {
           }
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.warn("Unable to preload sensor history:", err.message);
+      });
     return () => {
       if (socketRef.current) {
         socketRef.current.close();

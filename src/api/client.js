@@ -53,7 +53,23 @@ export async function apiRequest(endpoint, { method = "GET", body = null, header
     config.body = JSON.stringify(body);
   }
 
-  const response = await fetch(`${API_BASE}${endpoint}`, config);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 20000);
+
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${endpoint}`, {
+      ...config,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error("Request timed out. Please verify the FuelGuard server is running.");
+    }
+    throw new Error(err?.message || "Network error contacting FuelGuard server.");
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   if (response.status === 401) {
     // If unauthorized, token expired

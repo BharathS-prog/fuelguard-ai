@@ -29,8 +29,21 @@ def parse_args():
     parser.add_argument("--interval", type=float, default=1.0, help="Simulation interval in seconds (default: 1.0s)")
     return parser.parse_args()
 
+def validate_telemetry_packet(data):
+    """Validates incoming ESP32 JSON telemetry packet before forwarding."""
+    if not isinstance(data, dict):
+        return False, "Packet must be a JSON object"
+    required = ("temperature", "motion", "riskLevel")
+    for field in required:
+        if field not in data or not isinstance(data[field], (int, float)) or isinstance(data[field], bool):
+            return False, f"Invalid or missing numeric field: {field}"
+    if not (0 <= int(data["riskLevel"]) <= 4):
+        return False, "riskLevel must be between 0 and 4"
+    return True, None
+
+
 def send_to_node(node_url, data):
-    """Sends JSON telemetry packet to Node.js backend via HTTP POST."""
+    """Sends validated JSON telemetry packet to Node.js backend via HTTP POST."""
     try:
         body = json.dumps(data).encode("utf-8")
         request = urllib.request.Request(
@@ -39,8 +52,11 @@ def send_to_node(node_url, data):
             headers={"Content-Type": "application/json"},
             method="POST"
         )
-        with urllib.request.urlopen(request, timeout=2) as response:
-            return response.status == 200
+        with urllib.request.urlopen(request, timeout=3) as response:
+            return 200 <= response.status < 300
+    except urllib.error.HTTPError as err:
+        print(f"[Bridge Error] Backend rejected telemetry (HTTP {err.code}): {err.reason}")
+        return False
     except urllib.error.URLError as err:
         print(f"[Bridge Error] Cannot connect to backend server at {node_url}: {err.reason}")
         return False
@@ -115,10 +131,13 @@ def run_serial_bridge(wokwi_port, node_url):
     print(f"Relaying telemetry to: {node_url}")
     print("--------------------------------------------------")
 
+    backoff = 2
     while True:
+        ser = None
         try:
             print(f"[Connecting] Attempting connection to {wokwi_port}...")
             ser = serial.serial_for_url(wokwi_port, baudrate=115200, timeout=1)
+            backoff = 2
             print("[Connected] Connection established to Wokwi/ESP32 serial interface!")
             print("Listening for FUELGUARD_JSON telemetry packets...\n")
 
@@ -131,6 +150,10 @@ def run_serial_bridge(wokwi_port, node_url):
                     json_text = line[len("FUELGUARD_JSON:"):]
                     try:
                         data = json.loads(json_text)
+                        valid, reason = validate_telemetry_packet(data)
+                        if not valid:
+                            print(f"[Warn] Rejected malformed telemetry: {reason}")
+                            continue
                         success = send_to_node(node_url, data)
                         tag = "[OK 200]" if success else "[ERR]"
                         print(f"{tag} Relayed: Risk {data.get('riskLevel')} ({data.get('riskName')}) | Temp: {data.get('temperature')}C | Motion: {data.get('motion')}")
@@ -142,13 +165,20 @@ def run_serial_bridge(wokwi_port, node_url):
             break
         except Exception as err:
             print(f"[Connection Error] {err}")
-            print(f"[Notice] Make sure Wokwi simulation diagram.json is running (RFC2217 port 4000).")
-            print("[Retry] Retrying connection in 3 seconds... (Press Ctrl+C to abort)")
+            print("[Notice] Make sure Wokwi simulation diagram.json is running (RFC2217 port 4000).")
+            print(f"[Retry] Retrying connection in {backoff} seconds... (Press Ctrl+C to abort)")
             try:
-                time.sleep(3)
+                time.sleep(backoff)
+                backoff = min(backoff * 2, 15)
             except KeyboardInterrupt:
                 print("\n[Bridge aborted]")
                 break
+        finally:
+            if ser is not None:
+                try:
+                    ser.close()
+                except Exception:
+                    pass
 
 if __name__ == "__main__":
     args = parse_args()

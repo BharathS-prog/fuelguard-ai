@@ -32,6 +32,18 @@ router.post("/chat", authenticateOptional, aiLimiter, async (req, res) => {
     if (!message || typeof message !== "string" || !message.trim()) {
       return res.status(400).json({ success: false, error: "Query message is required." });
     }
+    if (message.trim().length > 2000) {
+      return res.status(400).json({ success: false, error: "Query message exceeds 2000 character limit." });
+    }
+    if (!Array.isArray(history)) {
+      return res.status(400).json({ success: false, error: "Conversation history must be an array." });
+    }
+    if (!["chat", "voice"].includes(mode)) {
+      return res.status(400).json({ success: false, error: "Invalid assistant mode." });
+    }
+    if (typeof preferredLanguage !== "string" || preferredLanguage.length > 10) {
+      return res.status(400).json({ success: false, error: "Invalid preferredLanguage." });
+    }
 
     const response = await chatWithFuelMate(req.user.id, message.trim(), history, {
       preferredLanguage,

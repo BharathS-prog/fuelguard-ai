@@ -61,9 +61,21 @@ app.use(
   })
 );
 
+const allowedOrigins = new Set(
+  [config.CORS_ORIGIN, "http://localhost:3002", "http://localhost:5173", "http://127.0.0.1:3002", "http://127.0.0.1:5173"]
+    .filter(Boolean)
+    .map((o) => o.trim())
+);
+
 app.use(
   cors({
-    origin: true,
+    origin: (origin, callback) => {
+      // Allow same-origin / server-to-server / curl / Python bridge requests with no Origin header
+      if (!origin || allowedOrigins.has(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS origin denied: ${origin}`), false);
+    },
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
     allowedHeaders: [
