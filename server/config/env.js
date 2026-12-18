@@ -19,6 +19,8 @@ const config = Object.freeze({
   NODE_ENV: getEnv("NODE_ENV", "development"),
   CORS_ORIGIN: getEnv("CORS_ORIGIN", "http://localhost:5173"),
   MONGODB_URI: getEnv("MONGODB_URI", ""),
+  SUPABASE_URL: getEnv("SUPABASE_URL", ""),
+  SUPABASE_SERVICE_ROLE_KEY: getEnv("SUPABASE_SERVICE_ROLE_KEY", ""),
   JWT_SECRET: getEnv("JWT_SECRET", "fuelguard-ai-dev-secret-key-32-characters-min"),
   JWT_EXPIRES_IN: getEnv("JWT_EXPIRES_IN", "7d"),
   BCRYPT_SALT_ROUNDS: Number.parseInt(getEnv("BCRYPT_SALT_ROUNDS", "10"), 10) || 10,
@@ -33,8 +35,11 @@ const config = Object.freeze({
 // Sanity check without leaking secrets
 function validateConfig() {
   const warnings = [];
-  if (!config.MONGODB_URI) {
-    warnings.push("MONGODB_URI not configured. Running with resilient In-Memory Database Adapter.");
+  if (!config.MONGODB_URI && !config.SUPABASE_URL) {
+    warnings.push("Neither MONGODB_URI nor SUPABASE_URL configured. Running with resilient In-Memory Database Adapter.");
+  }
+  if (config.SUPABASE_URL && !config.SUPABASE_SERVICE_ROLE_KEY) {
+    warnings.push("SUPABASE_URL is set but SUPABASE_SERVICE_ROLE_KEY is missing in server/.env.");
   }
   if (!config.GEMINI_API_KEY) {
     warnings.push("GEMINI_API_KEY not configured in .env.local or server/.env. FuelMate AI requires a valid Gemini API key.");
