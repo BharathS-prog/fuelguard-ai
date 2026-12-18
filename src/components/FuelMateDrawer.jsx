@@ -42,6 +42,30 @@ function getQuickQuestions(lang) {
   ];
 }
 
+function parseMessageAndFollowUps(rawText, existingFollowUps = []) {
+  const text = String(rawText || "");
+  const followIdx = text.search(/\[{1,2}\s*FOLLOWUPS\b/i);
+  if (followIdx === -1) {
+    return { bodyText: text, parsedFollowUps: existingFollowUps };
+  }
+  const bodyText = text.slice(0, followIdx).trim();
+  const tail = text.slice(followIdx);
+  const inner = tail
+    .replace(/^\[{1,2}\s*FOLLOWUPS\s*[:|]?\s*/i, "")
+    .replace(/\]{1,2}\s*$/, "")
+    .trim();
+  const extracted = inner
+    ? (inner.includes("|") ? inner.split("|") : inner.split(/\r?\n+/))
+        .map((s) => s.replace(/^[-*•\d.)\s]+/, "").trim())
+        .filter((s) => s.length > 0 && s.length <= 120)
+        .slice(0, 3)
+    : [];
+  return {
+    bodyText,
+    parsedFollowUps: existingFollowUps.length > 0 ? existingFollowUps : extracted,
+  };
+}
+
 function renderFormattedText(text) {
   if (!text) return null;
   return String(text)
@@ -219,16 +243,20 @@ export function FuelMateDrawer({
         clientContext: currentContext,
       });
       if (res && res.success && res.response) {
+        const { bodyText, parsedFollowUps } = parseMessageAndFollowUps(
+          res.response.text,
+          res.response.followUpSuggestions || []
+        );
         const assistantMessage = {
           id: `resp-${Date.now()}`,
           role: "assistant",
-          text: res.response.text,
+          text: bodyText,
           language: res.response.language || activeLang,
           provider: res.response.provider || "Gemini 3.5 Flash Lite",
           providerMode: res.response.providerMode || "gemini",
           isEmergency: res.response.isEmergency,
           pendingAction: res.response.pendingAction || null,
-          followUpSuggestions: res.response.followUpSuggestions || [],
+          followUpSuggestions: parsedFollowUps,
           timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         };
         setMessages((prev) => [...prev, assistantMessage]);
@@ -236,13 +264,22 @@ export function FuelMateDrawer({
         throw new Error(res?.error || "Empty response from Gemini AI endpoint.");
       }
     } catch (err) {
+      const isKeyIssue =
+        err?.errorCode === "GEMINI_NOT_CONFIGURED" ||
+        err?.errorCode === "GEMINI_AUTH_ERROR" ||
+        err?.status === 401 ||
+        err?.status === 403;
+      const diagnosticText = isKeyIssue
+        ? `⚠️ **Gemini API Key Required:** ${err.message}\n\nPlease configure a valid \`GEMINI_API_KEY\` in \`.env.local\` or \`server/.env\` and restart the server.`
+        : `⚠️ **FuelMate AI Notice:** ${err.message}`;
+
       setMessages((prev) => [
         ...prev,
         {
           id: `err-${Date.now()}`,
           role: "assistant",
-          text: `⚠️ **Gemini AI Unavailable:** ${err.message}\n\nPlease configure a valid \`GEMINI_API_KEY\` in \`.env.local\` or \`server/.env\` and restart the server.`,
-          provider: "Gemini Diagnostic",
+          text: diagnosticText,
+          provider: err?.errorCode === "GEMINI_HIGH_TRAFFIC" ? "High Traffic" : "Gemini Diagnostic",
           providerMode: "error",
           isError: true,
           timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -347,7 +384,12 @@ export function FuelMateDrawer({
         </div>
 
         <div className="drawer-messages-area-3d">
-          {messages.map((m) => (
+          {messages.map((m) => {
+            const { bodyText, parsedFollowUps } =
+              m.role === "assistant"
+                ? parseMessageAndFollowUps(m.text, m.followUpSuggestions || [])
+                : { bodyText: m.text, parsedFollowUps: [] };
+            return (
             <div key={m.id} className={`chat-message-row ${m.role}`}>
               {m.role === "assistant" && (
                 <div className="msg-avatar-badge-3d">
@@ -369,7 +411,7 @@ export function FuelMateDrawer({
                       <button
                         type="button"
                         className="copy-bubble-btn"
-                        onClick={() => handleSpeakMessage(m.id, m.text, m.language)}
+                        onClick={() => handleSpeakMessage(m.id, bodyText, m.language)}
                         title={speakingMsgId === m.id ? "Stop voice playback" : "Listen to response"}
                         aria-label={speakingMsgId === m.id ? "Stop speaking" : "Listen"}
                       >
@@ -378,7 +420,7 @@ export function FuelMateDrawer({
                       <button
                         type="button"
                         className="copy-bubble-btn"
-                        onClick={() => handleCopyText(m.id, m.text)}
+                        onClick={() => handleCopyText(m.id, bodyText)}
                         title="Copy message"
                         aria-label="Copy message"
                       >
@@ -393,7 +435,7 @@ export function FuelMateDrawer({
                 )}
 
                 <div className="chat-bubble-text-3d">
-                  {renderFormattedText(m.text)}
+                  {renderFormattedText(bodyText)}
                 </div>
 
                 {m.providerError && (
@@ -424,9 +466,9 @@ export function FuelMateDrawer({
                   </div>
                 )}
 
-                {m.followUpSuggestions?.length > 0 && (
+                {parsedFollowUps.length > 0 && (
                   <div className="followup-chips-row">
-                    {m.followUpSuggestions.map((s, idx) => (
+                    {parsedFollowUps.map((s, idx) => (
                       <button
                         key={idx}
                         type="button"
@@ -441,7 +483,8 @@ export function FuelMateDrawer({
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
 
           {loading && (
             <div className="chat-message-row assistant">

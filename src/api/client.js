@@ -79,7 +79,10 @@ export async function apiRequest(endpoint, { method = "GET", body = null, header
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data.error || `Request failed with status ${response.status}`);
+    const err = new Error(data.error || `Request failed with status ${response.status}`);
+    err.status = response.status;
+    err.errorCode = data.errorCode || null;
+    throw err;
   }
 
   return data;

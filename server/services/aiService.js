@@ -100,14 +100,24 @@ function extractGeminiMetaTags(rawText) {
     };
   }
 
-  const followMatch = cleanText.match(/\[\[FOLLOWUPS\|([^\]]+)\]\]/);
-  if (followMatch) {
-    cleanText = cleanText.replace(followMatch[0], "").trim();
-    followUpSuggestions = followMatch[1]
-      .split("|")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 3);
+  // Strip [[FOLLOWUPS...]] (or truncated [[FOLLOWUPS...) and everything after it
+  const followIdx = cleanText.search(/\[{1,2}\s*FOLLOWUPS\b/i);
+  if (followIdx !== -1) {
+    const tail = cleanText.slice(followIdx);
+    cleanText = cleanText.slice(0, followIdx).trim();
+
+    const inner = tail
+      .replace(/^\[{1,2}\s*FOLLOWUPS\s*[:|]?\s*/i, "")
+      .replace(/\]{1,2}\s*$/, "")
+      .trim();
+
+    if (inner) {
+      const parts = inner.includes("|") ? inner.split("|") : inner.split(/\r?\n+/);
+      followUpSuggestions = parts
+        .map((s) => s.replace(/^[-*•\d.)\s]+/, "").trim())
+        .filter((s) => s.length > 0 && s.length <= 120)
+        .slice(0, 3);
+    }
   }
 
   return { cleanText, pendingAction, followUpSuggestions };
@@ -137,8 +147,57 @@ function buildBiometricContext({ latestCheckIn, latestRisk, clientContext = {}, 
 - Hardware Telemetry: ${sensorLine}`;
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function callGeminiModel({ modelName, apiKey, systemInstructionText, contents, mode }) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: systemInstructionText }],
+        },
+        contents,
+        generationConfig: {
+          temperature: mode === "voice" ? 0.6 : 0.7,
+          maxOutputTokens: mode === "voice" ? 300 : 900,
+        },
+      }),
+    });
+  } catch (fetchErr) {
+    const isTimeout = fetchErr?.name === "AbortError";
+    console.error(
+      `[FuelMate AI] Gemini ${isTimeout ? "Timeout" : "Network"} Error (${modelName}):`,
+      fetchErr?.name || "Error",
+      fetchErr?.message || "Unknown fetch error"
+    );
+    const err = new Error(
+      isTimeout
+        ? "Gemini AI request timed out after 15 seconds. Please try again."
+        : "Network error communicating with Gemini AI service."
+    );
+    err.statusCode = isTimeout ? 504 : 502;
+    err.errorCode = isTimeout ? "GEMINI_TIMEOUT" : "GEMINI_NETWORK_ERROR";
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  const data = await response.json().catch(() => ({}));
+  return { response, data };
+}
+
 /**
- * Executes a real-time Gemini 3.5 Flash Lite conversation turn.
+ * Executes a real-time Gemini 3.5 Flash Lite conversation turn with 503/429 backoff retries.
  * Throws a structured error when GEMINI_API_KEY is missing or the API call fails.
  */
 async function chatWithFuelMate(userId, message, history = [], options = {}) {
@@ -184,62 +243,82 @@ async function chatWithFuelMate(userId, message, history = [], options = {}) {
       : ""
   }`;
 
-  const modelName = (config.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${config.GEMINI_API_KEY.trim()}`;
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
+  const contents = [
+    ...safeHistory,
+    {
+      role: "user",
+      parts: [{ text: message }],
+    },
+  ];
 
-  let response;
-  try {
-    response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: systemInstructionText }],
-        },
-        contents: [
-          ...safeHistory,
-          {
-            role: "user",
-            parts: [{ text: message }],
-          },
-        ],
-        generationConfig: {
-          temperature: mode === "voice" ? 0.6 : 0.7,
-          maxOutputTokens: mode === "voice" ? 300 : 900,
-        },
-      }),
-    });
-  } catch (fetchErr) {
-    const isTimeout = fetchErr?.name === "AbortError";
-    console.error(
-      `[FuelMate AI] Gemini ${isTimeout ? "Timeout" : "Network"} Error:`,
-      fetchErr?.name || "Error",
-      fetchErr?.message || "Unknown fetch error"
-    );
-    const err = new Error(
-      isTimeout
-        ? "Gemini AI request timed out after 15 seconds. Please try again."
-        : "Network error communicating with Gemini AI service."
-    );
-    err.statusCode = isTimeout ? 504 : 502;
-    err.errorCode = isTimeout ? "GEMINI_TIMEOUT" : "GEMINI_NETWORK_ERROR";
-    throw err;
-  } finally {
-    clearTimeout(timeoutId);
+  const apiKey = config.GEMINI_API_KEY.trim();
+  const primaryModel = (config.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
+  const backoffDelays = [800, 1600];
+
+  let activeModel = primaryModel;
+  let { response, data } = await callGeminiModel({
+    modelName: activeModel,
+    apiKey,
+    systemInstructionText,
+    contents,
+    mode,
+  });
+
+  // Auto-retry with exponential backoff on transient 503 / 429 errors
+  for (let attempt = 0; attempt < backoffDelays.length && (response.status === 503 || response.status === 429); attempt++) {
+    console.warn(`[FuelMate AI] ${activeModel} returned HTTP ${response.status}. Retrying in ${backoffDelays[attempt]}ms...`);
+    await sleep(backoffDelays[attempt]);
+    ({ response, data } = await callGeminiModel({
+      modelName: activeModel,
+      apiKey,
+      systemInstructionText,
+      contents,
+      mode,
+    }));
   }
 
-  const data = await response.json().catch(() => ({}));
+  // Clean fallback model attempt if primary still returns 503 / 429
+  if ((response.status === 503 || response.status === 429) && primaryModel !== "gemini-2.5-flash-lite") {
+    console.warn(`[FuelMate AI] ${primaryModel} still returning HTTP ${response.status}; trying fallback model gemini-2.5-flash-lite...`);
+    activeModel = "gemini-2.5-flash-lite";
+    ({ response, data } = await callGeminiModel({
+      modelName: activeModel,
+      apiKey,
+      systemInstructionText,
+      contents,
+      mode,
+    }));
+  }
 
   if (!response.ok) {
     const apiMsg = data?.error?.message || `Gemini API returned HTTP ${response.status}`;
     console.error(
-      `[FuelMate AI] Upstream Gemini API Error (HTTP ${response.status}):`,
+      `[FuelMate AI] Upstream Gemini API Error (HTTP ${response.status}, model=${activeModel}):`,
       apiMsg,
       data?.error?.status || ""
     );
+
+    if (response.status === 503 || response.status === 429) {
+      const err = new Error("FuelMate AI is experiencing high traffic right now—please try again in a few seconds.");
+      err.statusCode = 503;
+      err.errorCode = "GEMINI_HIGH_TRAFFIC";
+      throw err;
+    }
+
+    if (response.status === 401 || response.status === 403) {
+      const err = new Error(`Gemini API authentication failed (HTTP ${response.status}): ${apiMsg}`);
+      err.statusCode = 502;
+      err.errorCode = "GEMINI_AUTH_ERROR";
+      throw err;
+    }
+
+    if (response.status === 404) {
+      const err = new Error(`Configured Gemini model "${activeModel}" was not found (HTTP 404): ${apiMsg}`);
+      err.statusCode = 502;
+      err.errorCode = "GEMINI_MODEL_NOT_FOUND";
+      throw err;
+    }
+
     const err = new Error(`Gemini API error (HTTP ${response.status}): ${apiMsg}`);
     err.statusCode = 502;
     err.errorCode = "GEMINI_API_ERROR";
@@ -263,7 +342,7 @@ async function chatWithFuelMate(userId, message, history = [], options = {}) {
     isEmergency: Boolean(emergencyCheck.isEmergency),
     language: langMeta.code,
     providerMode: "gemini",
-    provider: `Gemini 3.5 Flash Lite (${langMeta.nativeName})`,
+    provider: `${activeModel === primaryModel ? "Gemini 3.5 Flash Lite" : activeModel} (${langMeta.nativeName})`,
     pendingAction,
     followUpSuggestions,
   };

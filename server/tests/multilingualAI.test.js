@@ -19,7 +19,7 @@ describe("Gemini 3.5 Flash Lite Multilingual AI Service - Unit Tests", () => {
     assert.ok(SUPPORTED_LANGUAGES.length >= 8);
   });
 
-  it("Extracts dynamic follow-up chips and reminder proposals from Gemini output", () => {
+  it("Extracts dynamic follow-up chips and reminder proposals from Gemini output (including truncated FOLLOWUPS)", () => {
     const raw =
       "Drink 500ml water with electrolytes after training.\n[[REMINDER_PROPOSAL|title=Drink water|time=After training|category=hydrationReminders]]\n[[FOLLOWUPS|What electrolytes should I use?|How much sleep tonight?]]";
     const parsed = extractGeminiMetaTags(raw);
@@ -31,6 +31,11 @@ describe("Gemini 3.5 Flash Lite Multilingual AI Service - Unit Tests", () => {
       "What electrolytes should I use?",
       "How much sleep tonight?",
     ]);
+
+    const truncated = "Great job today!\n[[FOLLOWUPS|How is my sleep?|Next workout plan";
+    const parsedTrunc = extractGeminiMetaTags(truncated);
+    assert.equal(parsedTrunc.cleanText, "Great job today!");
+    assert.deepEqual(parsedTrunc.followUpSuggestions, ["How is my sleep?", "Next workout plan"]);
   });
 
   it("Strips markdown punctuation cleanly for natural TTS speech output", () => {

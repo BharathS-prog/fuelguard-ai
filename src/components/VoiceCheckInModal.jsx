@@ -243,11 +243,14 @@ export function VoiceCheckInModal({
         clientContext: { latestCheckIn, latestRisk, sensorData },
       });
       if (res?.success && res.response) {
+        const rawText = String(res.response.text || "");
+        const followIdx = rawText.search(/\[{1,2}\s*FOLLOWUPS\b/i);
+        const cleanBody = followIdx === -1 ? rawText : rawText.slice(0, followIdx).trim();
         const botTurn = {
           id: `a-${Date.now()}`,
           role: "assistant",
-          text: res.response.text,
-          spokenText: res.response.spokenText || res.response.text,
+          text: cleanBody,
+          spokenText: res.response.spokenText || cleanBody,
           language: res.response.language || activeLang,
           provider: res.response.provider,
           isEmergency: res.response.isEmergency,
@@ -263,8 +266,14 @@ export function VoiceCheckInModal({
       }
     } catch (err) {
       const msg = err?.message || "Unable to reach FuelMate Gemini AI.";
-      setChatError(msg);
-      setStatusMessage(`Gemini AI Diagnostic: ${msg}`);
+      const isKeyIssue =
+        err?.errorCode === "GEMINI_NOT_CONFIGURED" ||
+        err?.errorCode === "GEMINI_AUTH_ERROR" ||
+        err?.status === 401 ||
+        err?.status === 403;
+      const displayErr = isKeyIssue ? `Gemini API Key Error: ${msg}` : msg;
+      setChatError(displayErr);
+      setStatusMessage(displayErr);
     } finally {
       setChatLoading(false);
     }
