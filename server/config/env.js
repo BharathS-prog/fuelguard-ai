@@ -3,12 +3,27 @@
  * Safe parsing, sensible defaults, and strict validation without printing secret tokens.
  */
 const path = require("path");
+const fs = require("fs");
 const dotenv = require("dotenv");
+
 // Load .env.local first (project root & server), then .env files
-dotenv.config({ path: path.resolve(__dirname, "../../.env.local") });
-dotenv.config({ path: path.resolve(__dirname, "../.env.local") });
-dotenv.config({ path: path.resolve(__dirname, "../.env") });
-dotenv.config({ path: path.resolve(__dirname, "../../.env") });
+const envCandidates = [
+  { label: ".env.local", file: path.resolve(__dirname, "../../.env.local") },
+  { label: "server/.env.local", file: path.resolve(__dirname, "../.env.local") },
+  { label: "server/.env", file: path.resolve(__dirname, "../.env") },
+  { label: ".env", file: path.resolve(__dirname, "../../.env") },
+];
+
+let geminiKeySource = null;
+for (const candidate of envCandidates) {
+  if (fs.existsSync(candidate.file)) {
+    const prevKey = process.env.GEMINI_API_KEY;
+    dotenv.config({ path: candidate.file });
+    if (!prevKey && process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim()) {
+      geminiKeySource = candidate.label;
+    }
+  }
+}
 
 function getEnv(key, defaultValue = "") {
   return process.env[key] !== undefined ? process.env[key] : defaultValue;
@@ -43,6 +58,8 @@ function validateConfig() {
   }
   if (!config.GEMINI_API_KEY) {
     warnings.push("GEMINI_API_KEY not configured in .env.local or server/.env. FuelMate AI requires a valid Gemini API key.");
+  } else {
+    console.log(`🔑 [Config] GEMINI_API_KEY loaded from ${geminiKeySource || "process.env"} (length: ${config.GEMINI_API_KEY.trim().length}).`);
   }
   if (config.isProduction && config.JWT_SECRET.includes("dev-secret")) {
     warnings.push("SECURITY WARNING: Change JWT_SECRET in production environment!");

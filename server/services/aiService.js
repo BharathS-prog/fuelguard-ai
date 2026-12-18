@@ -213,6 +213,11 @@ async function chatWithFuelMate(userId, message, history = [], options = {}) {
     });
   } catch (fetchErr) {
     const isTimeout = fetchErr?.name === "AbortError";
+    console.error(
+      `[FuelMate AI] Gemini ${isTimeout ? "Timeout" : "Network"} Error:`,
+      fetchErr?.name || "Error",
+      fetchErr?.message || "Unknown fetch error"
+    );
     const err = new Error(
       isTimeout
         ? "Gemini AI request timed out after 15 seconds. Please try again."
@@ -229,7 +234,12 @@ async function chatWithFuelMate(userId, message, history = [], options = {}) {
 
   if (!response.ok) {
     const apiMsg = data?.error?.message || `Gemini API returned HTTP ${response.status}`;
-    const err = new Error(`Gemini API error: ${apiMsg}`);
+    console.error(
+      `[FuelMate AI] Upstream Gemini API Error (HTTP ${response.status}):`,
+      apiMsg,
+      data?.error?.status || ""
+    );
+    const err = new Error(`Gemini API error (HTTP ${response.status}): ${apiMsg}`);
     err.statusCode = 502;
     err.errorCode = "GEMINI_API_ERROR";
     throw err;

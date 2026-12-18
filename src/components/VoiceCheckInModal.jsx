@@ -56,6 +56,7 @@ export function VoiceCheckInModal({
   // Conversational Assistant State
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
+  const [chatError, setChatError] = useState("");
   const [conversation, setConversation] = useState([
     {
       id: "vc-init",
@@ -232,6 +233,7 @@ export function VoiceCheckInModal({
     setConversation((prev) => [...prev, userTurn]);
     setChatInput("");
     setChatLoading(true);
+    setChatError("");
     setStatusMessage("");
 
     try {
@@ -260,7 +262,9 @@ export function VoiceCheckInModal({
         throw new Error(res?.error || "Gemini AI response unavailable.");
       }
     } catch (err) {
-      setStatusMessage(`Gemini AI Diagnostic: ${err.message}`);
+      const msg = err?.message || "Unable to reach FuelMate Gemini AI.";
+      setChatError(msg);
+      setStatusMessage(`Gemini AI Diagnostic: ${msg}`);
     } finally {
       setChatLoading(false);
     }
@@ -586,9 +590,27 @@ export function VoiceCheckInModal({
                     </div>
                   </div>
                 ))}
-                {chatLoading && <div className="subtext">Thinking...</div>}
+                {chatLoading && (
+                  <div className="voice-turn-row assistant">
+                    <div className="voice-turn-bubble assistant typing-bubble-3d">
+                      <div className="typing-dot-wave">
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                      </div>
+                      <span className="typing-text">FuelMate AI is thinking...</span>
+                    </div>
+                  </div>
+                )}
                 <div ref={convEndRef} />
               </div>
+
+              {chatError && (
+                <div className="auth-alert-box error voice-inline-error" role="alert">
+                  <AlertCircle size={15} />
+                  <span>{chatError}</span>
+                </div>
+              )}
 
               <form
                 className="voice-conv-input-form"
@@ -609,7 +631,8 @@ export function VoiceCheckInModal({
                   className="primary-button small-btn"
                   disabled={chatLoading || !chatInput.trim()}
                 >
-                  <Send size={13} /> Send
+                  {chatLoading ? <RefreshCw size={13} className="spin" /> : <Send size={13} />}
+                  {chatLoading ? "Sending..." : "Send"}
                 </button>
               </form>
             </div>
