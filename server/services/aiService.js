@@ -1,5 +1,5 @@
 /**
- * FuelGuard AI - Real-Time Gemini 2.5 Flash Conversational AI Service
+ * FuelGuard AI - Real-Time Gemini 3.5 Flash Lite Conversational AI Service
  * Powers both the FuelMate AI chat drawer and the hands-free Voice Assistant.
  * Never uses deterministic keyword templates or fake responses when Gemini is unavailable.
  */
@@ -138,7 +138,7 @@ function buildBiometricContext({ latestCheckIn, latestRisk, clientContext = {}, 
 }
 
 /**
- * Executes a real-time Gemini 2.5 Flash conversation turn.
+ * Executes a real-time Gemini 3.5 Flash Lite conversation turn.
  * Throws a structured error when GEMINI_API_KEY is missing or the API call fails.
  */
 async function chatWithFuelMate(userId, message, history = [], options = {}) {
@@ -184,7 +184,8 @@ async function chatWithFuelMate(userId, message, history = [], options = {}) {
       : ""
   }`;
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${config.GEMINI_API_KEY.trim()}`;
+  const modelName = (config.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${config.GEMINI_API_KEY.trim()}`;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 15000);
 
@@ -262,7 +263,7 @@ async function chatWithFuelMate(userId, message, history = [], options = {}) {
     isEmergency: Boolean(emergencyCheck.isEmergency),
     language: langMeta.code,
     providerMode: "gemini",
-    provider: `Gemini 2.5 Flash (${langMeta.nativeName})`,
+    provider: `Gemini 3.5 Flash Lite (${langMeta.nativeName})`,
     pendingAction,
     followUpSuggestions,
   };

@@ -4251,7 +4251,7 @@ textarea:focus-visible {
   position: fixed;
   top: 40px;
   right: 16px;
-  z-index: 250;
+  z-index: 190;
   max-width: 340px;
   background: var(--surface-card);
   border: 1px solid var(--accent-primary);
@@ -4262,6 +4262,18 @@ textarea:focus-visible {
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
+}
+
+.alert-toast-banner.modal-open {
+  top: auto;
+  bottom: 20px;
+  right: 20px;
+  z-index: 260;
+}
+
+.alert-toast-banner.drawer-open {
+  right: auto;
+  left: 20px;
 }
 
 .alert-toast-banner.urgent {

@@ -1,6 +1,6 @@
 /**
  * FuelGuard AI - FuelMate Conversational AI Assistant Routes
- * Wires directly to Gemini 2.5 Flash with honest diagnostic errors when unconfigured/unavailable.
+ * Wires directly to Gemini 3.5 Flash Lite with honest diagnostic errors when unconfigured/unavailable.
  */
 const express = require("express");
 const { authenticateOptional } = require("../middleware/auth");
@@ -18,7 +18,7 @@ router.get("/languages", (req, res) => {
   });
 });
 
-// POST /api/ai/chat (and /api/chat) - Send message to Gemini 2.5 Flash
+// POST /api/ai/chat (and /api/chat) - Send message to Gemini 3.5 Flash Lite
 router.post("/chat", authenticateOptional, aiLimiter, async (req, res) => {
   try {
     const {

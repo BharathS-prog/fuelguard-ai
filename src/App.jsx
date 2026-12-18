@@ -495,7 +495,12 @@ export function App() {
 
       {/* Opt-In Visual & Voice Alert Toast */}
       {visualToast && (
-        <div className={`alert-toast-banner ${visualToast.isUrgent ? "urgent" : ""}`} role="status">
+        <div
+          className={`alert-toast-banner ${visualToast.isUrgent ? "urgent" : ""} ${
+            voiceModalOpen || fuelMateOpen ? "modal-open" : ""
+          } ${fuelMateOpen ? "drawer-open" : ""}`}
+          role="status"
+        >
           <div>
             <strong>{visualToast.title}</strong>
             <p>{visualToast.message}</p>

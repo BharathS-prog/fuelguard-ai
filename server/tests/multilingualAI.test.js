@@ -9,7 +9,7 @@ const {
   SUPPORTED_LANGUAGES,
 } = require("../services/aiService");
 
-describe("Gemini 2.5 Flash Multilingual AI Service - Unit Tests", () => {
+describe("Gemini 3.5 Flash Lite Multilingual AI Service - Unit Tests", () => {
   it("Detects Tamil, Hindi, Telugu, Malayalam, Kannada, and Tanglish reliably", () => {
     assert.equal(detectLanguage("சரியான இதய துடிப்பு எண்ணிக்கை என்ன?", "en"), "ta");
     assert.equal(detectLanguage("எனக்கு ரொம்ப சோர்வா இருக்கு. தூக்கமே வரமாட்டேங்குது", "en"), "ta");

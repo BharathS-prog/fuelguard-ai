@@ -224,7 +224,7 @@ export function FuelMateDrawer({
           role: "assistant",
           text: res.response.text,
           language: res.response.language || activeLang,
-          provider: res.response.provider || "Gemini 2.5 Flash",
+          provider: res.response.provider || "Gemini 3.5 Flash Lite",
           providerMode: res.response.providerMode || "gemini",
           isEmergency: res.response.isEmergency,
           pendingAction: res.response.pendingAction || null,

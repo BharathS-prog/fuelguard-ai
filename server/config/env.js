@@ -40,6 +40,7 @@ const config = Object.freeze({
   JWT_EXPIRES_IN: getEnv("JWT_EXPIRES_IN", "7d"),
   BCRYPT_SALT_ROUNDS: Number.parseInt(getEnv("BCRYPT_SALT_ROUNDS", "10"), 10) || 10,
   GEMINI_API_KEY: getEnv("GEMINI_API_KEY", ""),
+  GEMINI_MODEL: getEnv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
   EMERGENCY_PHONE_DEFAULT: getEnv("EMERGENCY_PHONE_DEFAULT", "112"),
   WOKWI_SERIAL_PORT: getEnv("WOKWI_SERIAL_PORT", "rfc2217://localhost:4000"),
   WOKWI_NODE_ENDPOINT: getEnv("WOKWI_NODE_ENDPOINT", "http://localhost:3002/api/wokwi/data"),
