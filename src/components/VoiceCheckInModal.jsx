@@ -28,6 +28,51 @@ import {
   stopSpeaking,
 } from "../services/voiceService";
 
+function parseMessageAndFollowUps(rawText, existingFollowUps = []) {
+  const text = String(rawText || "");
+  const followIdx = text.search(/\[{1,2}\s*FOLLOWUPS\b/i);
+  if (followIdx === -1) {
+    return { bodyText: text, parsedFollowUps: existingFollowUps };
+  }
+  const bodyText = text.slice(0, followIdx).trim();
+  const tail = text.slice(followIdx);
+  const inner = tail
+    .replace(/^\[{1,2}\s*FOLLOWUPS\s*[:|]?\s*/i, "")
+    .replace(/\]{1,2}\s*$/, "")
+    .trim();
+  const extracted = inner
+    ? (inner.includes("|") ? inner.split("|") : inner.split(/\r?\n+/))
+        .map((s) => s.replace(/^[-*•\d.)\s]+/, "").trim())
+        .filter((s) => s.length > 0 && s.length <= 120)
+        .slice(0, 3)
+    : [];
+  return {
+    bodyText,
+    parsedFollowUps: existingFollowUps.length > 0 ? existingFollowUps : extracted,
+  };
+}
+
+function renderFormattedText(text) {
+  if (!text) return null;
+  return String(text)
+    .split("\n")
+    .map((line, idx) => {
+      const cleaned = line.replace(/^###\s*/, "");
+      const parts = cleaned.split(/(\*\*[^*]+\*\*)/g);
+      return (
+        <div key={idx} style={{ marginBottom: line.trim() === "" ? "6px" : "2px" }}>
+          {parts.map((part, pIdx) =>
+            part.startsWith("**") && part.endsWith("**") ? (
+              <strong key={pIdx}>{part.slice(2, -2)}</strong>
+            ) : (
+              <span key={pIdx}>{part}</span>
+            )
+          )}
+        </div>
+      );
+    });
+}
+
 export function VoiceCheckInModal({
   isOpen,
   onClose,
@@ -48,10 +93,15 @@ export function VoiceCheckInModal({
   const [statusMessage, setStatusMessage] = useState("");
   const [capabilities] = useState(() => getSpeechCapabilities());
   const autoListenRef = useRef(false);
+  const assistantTabRef = useRef("conversation");
 
   useEffect(() => {
     autoListenRef.current = autoListen;
   }, [autoListen]);
+
+  useEffect(() => {
+    assistantTabRef.current = assistantTab;
+  }, [assistantTab]);
 
   // Conversational Assistant State
   const [chatInput, setChatInput] = useState("");
@@ -78,8 +128,9 @@ export function VoiceCheckInModal({
 
   const recognitionRef = useRef(null);
   const convEndRef = useRef(null);
+  const wasOpenRef = useRef(false);
 
-  const samplePhrases =
+  const conversationSamplePhrases =
     activeLang === "ta"
       ? [
           "நேற்று 5 மணி நேரம் மட்டுமே தூங்கினேன், இன்று கால்பந்து பயிற்சி உள்ளது",
@@ -87,28 +138,71 @@ export function VoiceCheckInModal({
           "பயிற்சிக்குப் பிறகு தண்ணீர் குடிக்க நினைவூட்டு",
         ]
       : [
+          "How is my recovery looking right now?",
           "I slept only 5 hours yesterday and I have football practice today",
-          "Show my recovery status",
           "Remind me to drink water after training",
-          "I slept 6 hours, skipped breakfast, trained football for 90 minutes, fatigue 8",
         ];
 
+  const checkInSamplePhrases =
+    activeLang === "ta"
+      ? [
+          "I slept 6 hours, skipped breakfast, trained football for 90 minutes, fatigue 8",
+          "Slept 8 hours, ran 45 minutes moderate intensity, hydration 3 liters, soreness 3",
+        ]
+      : [
+          "I slept 6 hours, skipped breakfast, trained football for 90 minutes, fatigue 8",
+          "Slept 8 hours, ran 45 minutes moderate intensity, hydration 3 liters, soreness 3",
+        ];
+
+  const samplePhrases =
+    assistantTab === "conversation" ? conversationSamplePhrases : checkInSamplePhrases;
+
+  const stopActiveAudio = () => {
+    stopSpeaking();
+    setIsSpeaking(false);
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.abort();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
+    setIsListening(false);
+  };
+
+  const handleTabSwitch = (nextTab) => {
+    if (nextTab === assistantTab) return;
+    stopActiveAudio();
+    setLiveTranscript("");
+    setStatusMessage("");
+    setChatError("");
+    assistantTabRef.current = nextTab;
+    setAssistantTab(nextTab);
+  };
+
   useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      assistantTabRef.current = "conversation";
+      setAssistantTab("conversation");
+      setLiveTranscript("");
+      setStatusMessage("");
+      setChatError("");
+    }
+    wasOpenRef.current = isOpen;
+
     if (isOpen) {
       convEndRef.current?.scrollIntoView({ behavior: "smooth" });
     } else {
-      stopSpeaking();
-      setIsSpeaking(false);
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.abort();
-        } catch {
-          // ignore
-        }
-      }
-      setIsListening(false);
+      stopActiveAudio();
     }
-  }, [conversation, isOpen]);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen && assistantTab === "conversation") {
+      convEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [conversation, isOpen, assistantTab]);
 
   const speakResponse = (text, langOverride, allowAutoLoop = false) => {
     speakText(text, {
@@ -118,9 +212,16 @@ export function VoiceCheckInModal({
       onStart: () => setIsSpeaking(true),
       onEnd: () => {
         setIsSpeaking(false);
-        if (allowAutoLoop && autoListenRef.current && capabilities.hasRecognition) {
+        if (
+          allowAutoLoop &&
+          autoListenRef.current &&
+          assistantTabRef.current === "conversation" &&
+          capabilities.hasRecognition
+        ) {
           setTimeout(() => {
-            startListening();
+            if (assistantTabRef.current === "conversation") {
+              startListening();
+            }
           }, 350);
         }
       },
@@ -171,7 +272,7 @@ export function VoiceCheckInModal({
       },
       onInterim: (text) => {
         setLiveTranscript(text);
-        if (assistantTab === "conversation") {
+        if (assistantTabRef.current === "conversation") {
           setChatInput(text);
         } else {
           setTranscript(text);
@@ -185,9 +286,10 @@ export function VoiceCheckInModal({
         setIsListening(false);
         if (finalText) {
           setLiveTranscript(finalText);
-          if (assistantTab === "conversation") {
+          if (assistantTabRef.current === "conversation") {
             handleSendConversation(finalText);
           } else {
+            setTranscript(finalText);
             handleParseTranscript(finalText);
           }
         }
@@ -243,19 +345,20 @@ export function VoiceCheckInModal({
         clientContext: { latestCheckIn, latestRisk, sensorData },
       });
       if (res?.success && res.response) {
-        const rawText = String(res.response.text || "");
-        const followIdx = rawText.search(/\[{1,2}\s*FOLLOWUPS\b/i);
-        const cleanBody = followIdx === -1 ? rawText : rawText.slice(0, followIdx).trim();
+        const { bodyText, parsedFollowUps } = parseMessageAndFollowUps(
+          res.response.text,
+          res.response.followUpSuggestions || []
+        );
         const botTurn = {
           id: `a-${Date.now()}`,
           role: "assistant",
-          text: cleanBody,
-          spokenText: res.response.spokenText || cleanBody,
+          text: bodyText,
+          spokenText: res.response.spokenText || bodyText,
           language: res.response.language || activeLang,
           provider: res.response.provider,
           isEmergency: res.response.isEmergency,
           pendingAction: res.response.pendingAction || null,
-          followUpSuggestions: res.response.followUpSuggestions || [],
+          followUpSuggestions: parsedFollowUps,
         };
         setConversation((prev) => [...prev, botTurn]);
         if (capabilities.hasSynthesis) {
@@ -398,18 +501,22 @@ export function VoiceCheckInModal({
         </div>
 
         {/* Mode Switcher Tabs */}
-        <div className="voice-mode-tabs">
+        <div className="voice-mode-tabs" role="tablist" aria-label="Voice assistant mode">
           <button
             type="button"
+            role="tab"
+            aria-selected={assistantTab === "conversation"}
             className={`voice-tab-btn ${assistantTab === "conversation" ? "active" : ""}`}
-            onClick={() => setAssistantTab("conversation")}
+            onClick={() => handleTabSwitch("conversation")}
           >
             <MessageSquare size={14} /> Two-Way Voice Assistant
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={assistantTab === "checkin"}
             className={`voice-tab-btn ${assistantTab === "checkin" ? "active" : ""}`}
-            onClick={() => setAssistantTab("checkin")}
+            onClick={() => handleTabSwitch("checkin")}
           >
             <CheckCircle2 size={14} /> Structured Voice Check-In
           </button>
@@ -424,15 +531,17 @@ export function VoiceCheckInModal({
             <span>
               Voice Playback: <strong>{capabilities.hasSynthesis ? "Supported" : "Text Only"}</strong>
             </span>
-            <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={autoListen}
-                onChange={(e) => setAutoListen(e.target.checked)}
-                disabled={!capabilities.hasRecognition}
-              />
-              <span>Auto-Listen after speaking</span>
-            </label>
+            {assistantTab === "conversation" && (
+              <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={autoListen}
+                  onChange={(e) => setAutoListen(e.target.checked)}
+                  disabled={!capabilities.hasRecognition}
+                />
+                <span>Auto-Listen after speaking</span>
+              </label>
+            )}
           </div>
 
           {/* Audio Visualizer & Mic Stage */}
@@ -478,11 +587,13 @@ export function VoiceCheckInModal({
                 ? "Listening... Tap microphone again to finish."
                 : isSpeaking
                 ? "Speaking response... Tap 'Stop Speaking' to interrupt."
-                : "User-initiated tap-to-speak (no always-on background recording)."}
+                : assistantTab === "conversation"
+                ? "Tap the mic to talk with live Gemini AI (your message & recovery context are sent directly)."
+                : "Tap the mic to dictate sleep, workout, hydration & fatigue for structured extraction."}
             </span>
           </div>
 
-          {proactiveAlert && (
+          {assistantTab === "conversation" && proactiveAlert && (
             <div className="proactive-risk-voice-banner">
               <div>
                 <strong>
@@ -538,17 +649,22 @@ export function VoiceCheckInModal({
           {assistantTab === "conversation" ? (
             <div className="voice-conversation-panel">
               <div className="voice-conv-history">
-                {conversation.map((turn) => (
+                {conversation.map((turn) => {
+                  const { bodyText, parsedFollowUps } =
+                    turn.role === "assistant"
+                      ? parseMessageAndFollowUps(turn.text, turn.followUpSuggestions || [])
+                      : { bodyText: turn.text, parsedFollowUps: [] };
+                  return (
                   <div key={turn.id} className={`voice-turn-row ${turn.role}`}>
                     <div className={`voice-turn-bubble ${turn.role} ${turn.isEmergency ? "emergency" : ""}`}>
-                      <div style={{ whiteSpace: "pre-wrap" }}>{turn.text}</div>
+                      <div>{turn.role === "assistant" ? renderFormattedText(bodyText) : bodyText}</div>
 
                       {turn.role === "assistant" && capabilities.hasSynthesis && (
                         <div className="voice-turn-actions">
                           <button
                             type="button"
                             className="copy-bubble-btn"
-                            onClick={() => speakResponse(turn.text, turn.language)}
+                            onClick={() => speakResponse(turn.spokenText || bodyText, turn.language)}
                             title="Replay voice response"
                           >
                             <Volume2 size={12} /> Listen
@@ -581,9 +697,9 @@ export function VoiceCheckInModal({
                         </div>
                       )}
 
-                      {turn.followUpSuggestions?.length > 0 && (
+                      {parsedFollowUps.length > 0 && (
                         <div className="followup-chips-row">
-                          {turn.followUpSuggestions.map((s, idx) => (
+                          {parsedFollowUps.map((s, idx) => (
                             <button
                               key={idx}
                               type="button"
@@ -598,7 +714,8 @@ export function VoiceCheckInModal({
                       )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
                 {chatLoading && (
                   <div className="voice-turn-row assistant">
                     <div className="voice-turn-bubble assistant typing-bubble-3d">
