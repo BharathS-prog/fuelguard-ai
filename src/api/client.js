@@ -1,6 +1,6 @@
 /**
  * FuelGuard AI - Unified Frontend API Client
- * Manages JWT authentication headers, API requests, and safe mock fallbacks.
+ * Manages JWT authentication headers, API requests, and safe abort/timeout handling.
  */
 
 const API_BASE = import.meta.env.VITE_API_URL || "/api";
@@ -34,7 +34,10 @@ export function setStoredUser(user) {
   }
 }
 
-export async function apiRequest(endpoint, { method = "GET", body = null, headers = {} } = {}) {
+export async function apiRequest(
+  endpoint,
+  { method = "GET", body = null, headers = {}, signal = null, timeoutMs = 20000 } = {}
+) {
   const token = getStoredToken();
   const user = getStoredUser();
   const defaultHeaders = {
@@ -54,7 +57,22 @@ export async function apiRequest(endpoint, { method = "GET", body = null, header
   }
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 20000);
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const onExternalAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) {
+      clearTimeout(timeoutId);
+      const abortErr = new Error("Request cancelled.");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
+    signal.addEventListener("abort", onExternalAbort, { once: true });
+  }
 
   let response;
   try {
@@ -64,15 +82,21 @@ export async function apiRequest(endpoint, { method = "GET", body = null, header
     });
   } catch (err) {
     if (err?.name === "AbortError") {
-      throw new Error("Request timed out. Please verify the FuelGuard server is running.");
+      if (timedOut) {
+        throw new Error("Request timed out. Please verify the FuelGuard server is running.");
+      }
+      // Preserve intentional aborts (e.g., user stopped TTS playback)
+      throw err;
     }
     throw new Error(err?.message || "Network error contacting FuelGuard server.");
   } finally {
     clearTimeout(timeoutId);
+    if (signal) {
+      signal.removeEventListener("abort", onExternalAbort);
+    }
   }
 
   if (response.status === 401) {
-    // If unauthorized, token expired
     setStoredToken(null);
   }
 
@@ -124,18 +148,33 @@ export const api = {
 
   // AI & Voice
   chatAI: (message, history = [], options = {}) =>
-    apiRequest("/chat", {
+    apiRequest("/ai/chat", {
       method: "POST",
       body: {
         message,
         history,
         preferredLanguage: options.preferredLanguage || "en",
         mode: options.mode || "chat",
+        assistantScope: options.assistantScope || "general",
         clientContext: options.clientContext || {},
       },
     }),
   getSupportedLanguages: () => apiRequest("/ai/languages"),
-  parseVoice: (transcript) => apiRequest("/voice/parse", { method: "POST", body: { transcript } }),
+  parseVoice: (transcript, language = "en") =>
+    apiRequest("/voice/parse", { method: "POST", body: { transcript, language } }),
+  parseVoiceAudio: ({ audioBase64, mimeType = "audio/webm", language = "en" }) =>
+    apiRequest("/voice/parse-audio", {
+      method: "POST",
+      timeoutMs: 25000,
+      body: { audioBase64, mimeType, language },
+    }),
+  synthesizeSpeech: ({ text, language = "en", style, translateTo, priority = "normal", signal }) =>
+    apiRequest("/voice/tts", {
+      method: "POST",
+      signal,
+      timeoutMs: 25000,
+      body: { text, language, style, translateTo, priority },
+    }),
 
   // Preferences & Reminders
   getPreferences: () => apiRequest("/preferences"),

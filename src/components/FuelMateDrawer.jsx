@@ -15,29 +15,35 @@ import {
   Square,
   BellPlus,
   Globe,
+  RefreshCw,
 } from "lucide-react";
 import { api } from "../api/client";
 import { LANGUAGE_OPTIONS, getLanguageMeta } from "../services/preferencesService";
-import { createSpeechRecognizer, speakText, stopSpeaking } from "../services/voiceService";
+import {
+  createSpeechRecognizer,
+  speakText,
+  stopSpeaking,
+  unlockAudioPlayback,
+} from "../services/voiceService";
 
 function getWelcomeMessage(lang) {
   if (lang === "ta") {
-    return "வணக்கம்! நான் FuelMate AI (Gemini). உங்கள் உடற்பயிற்சி, தூக்கம், ஊட்டச்சத்து அல்லது பொதுவான கேள்விகள் எதுவாக இருந்தாலும் கேட்கலாம்.";
+    return "வணக்கம்! நான் FuelMate AI. அன்றாட வாழ்க்கை, படிப்பு, கோடிங், சமையல், பயணம், பொது அறிவு, உடல்நலம் அல்லது உங்கள் FuelGuard மீட்பு நிலை — எதுவாக இருந்தாலும் கேட்கலாம்.";
   }
-  return "Hi! I am FuelMate AI powered by Gemini. Ask me anything — from general health and everyday questions to your live FuelGuard recovery metrics.";
+  return "Hi! I am FuelMate AI. Ask me anything — everyday questions, coding, studies, travel, cooking, health, or your live FuelGuard recovery status.";
 }
 
 function getQuickQuestions(lang) {
   if (lang === "ta") {
     return [
-      { label: "இதய துடிப்பு?", query: "சரியான இதய துடிப்பு எண்ணிக்கை என்ன?" },
+      { label: "பொது கேள்வி", query: "Python-ல் API என்றால் என்ன? சுருக்கமாகச் சொல்லு" },
       { label: "Recovery நிலை", query: "என் recovery நிலை என்ன?" },
-      { label: "சோர்வு & தூக்கம்", query: "எனக்கு ரொம்ப சோர்வா இருக்கு. தூக்கமே வரமாட்டேங்குது" },
+      { label: "சோர்வு & தூக்கம்", query: "எனக்கு ரொம்ப சோர்வா இருக்கு. தூக்கம் சரியா வரல" },
     ];
   }
   return [
     { label: "My Recovery", query: "How is my recovery looking right now?" },
-    { label: "Feeling Tired", query: "So tired and so much body pain today" },
+    { label: "Quick Meal Idea", query: "Give me a quick high-protein dinner idea" },
     { label: "Remind Hydration", query: "Remind me to drink water after training" },
   ];
 }
@@ -56,9 +62,9 @@ function parseMessageAndFollowUps(rawText, existingFollowUps = []) {
     .trim();
   const extracted = inner
     ? (inner.includes("|") ? inner.split("|") : inner.split(/\r?\n+/))
-        .map((s) => s.replace(/^[-*•\d.)\s]+/, "").trim())
-        .filter((s) => s.length > 0 && s.length <= 120)
-        .slice(0, 3)
+      .map((s) => s.replace(/^[-*•\d.)\s]+/, "").trim())
+      .filter((s) => s.length > 0 && s.length <= 120)
+      .slice(0, 3)
     : [];
   return {
     bodyText,
@@ -66,22 +72,57 @@ function parseMessageAndFollowUps(rawText, existingFollowUps = []) {
   };
 }
 
+function renderInlineMarkdown(line) {
+  const parts = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, pIdx) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={pIdx}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code
+          key={pIdx}
+          style={{
+            padding: "1px 4px",
+            borderRadius: "4px",
+            background: "rgba(255,255,255,0.08)",
+            fontSize: "0.9em",
+          }}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <span key={pIdx}>{part}</span>;
+  });
+}
+
 function renderFormattedText(text) {
   if (!text) return null;
   return String(text)
     .split("\n")
-    .map((line, idx) => {
-      const cleaned = line.replace(/^###\s*/, "");
-      const parts = cleaned.split(/(\*\*[^*]+\*\*)/g);
+    .map((rawLine, idx) => {
+      const trimmed = rawLine.trim();
+      if (!trimmed) return <div key={idx} style={{ height: "6px" }} />;
+      if (/^#{1,3}\s+/.test(trimmed)) {
+        return (
+          <div key={idx} style={{ fontWeight: 700, marginTop: "4px", marginBottom: "2px" }}>
+            {renderInlineMarkdown(trimmed.replace(/^#{1,3}\s+/, ""))}
+          </div>
+        );
+      }
+      const bulletMatch = trimmed.match(/^[-*•]\s+(.*)$/);
+      if (bulletMatch) {
+        return (
+          <div key={idx} style={{ display: "flex", alignItems: "flex-start", gap: "6px", marginBottom: "2px" }}>
+            <span style={{ opacity: 0.85, lineHeight: 1.4 }}>•</span>
+            <span style={{ flex: 1 }}>{renderInlineMarkdown(bulletMatch[1])}</span>
+          </div>
+        );
+      }
       return (
-        <div key={idx} style={{ marginBottom: line.trim() === "" ? "6px" : "2px" }}>
-          {parts.map((part, pIdx) =>
-            part.startsWith("**") && part.endsWith("**") ? (
-              <strong key={pIdx}>{part.slice(2, -2)}</strong>
-            ) : (
-              <span key={pIdx}>{part}</span>
-            )
-          )}
+        <div key={idx} style={{ marginBottom: "2px" }}>
+          {renderInlineMarkdown(trimmed)}
         </div>
       );
     });
@@ -101,7 +142,8 @@ export function FuelMateDrawer({
       id: "welcome-1",
       role: "assistant",
       text: getWelcomeMessage(activeLang),
-      provider: "FuelMate Sports AI",
+      language: activeLang,
+      provider: "FuelMate AI",
       providerMode: "ready",
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     },
@@ -111,13 +153,24 @@ export function FuelMateDrawer({
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
   const [isListening, setIsListening] = useState(false);
+  const [loadingMsgId, setLoadingMsgId] = useState(null);
   const [speakingMsgId, setSpeakingMsgId] = useState(null);
   const [micStatus, setMicStatus] = useState("");
   const [savingReminderId, setSavingReminderId] = useState(null);
   const messagesEndRef = useRef(null);
   const recognitionRef = useRef(null);
 
+  useEffect(() => {
+    setMessages((prev) => {
+      if (prev.length === 1 && (prev[0].id === "welcome-1" || prev[0].id === "cleared-welcome")) {
+        return [{ ...prev[0], text: getWelcomeMessage(activeLang), language: activeLang }];
+      }
+      return prev;
+    });
+  }, [activeLang]);
+
   const toggleVoiceInput = () => {
+    unlockAudioPlayback();
     if (isListening && recognitionRef.current) {
       recognitionRef.current.stop();
       setIsListening(false);
@@ -126,7 +179,8 @@ export function FuelMateDrawer({
 
     const langMeta = getLanguageMeta(activeLang);
     const rec = createSpeechRecognizer({
-      lang: preferences.voiceRecognitionLang || langMeta.bcp47,
+      lang: preferences.voiceRecognitionLang || (activeLang === "en" ? "en-IN" : langMeta.bcp47),
+      silenceAutoStopMs: 0,
       onStart: () => {
         setIsListening(true);
         setMicStatus("");
@@ -136,7 +190,10 @@ export function FuelMateDrawer({
         setIsListening(false);
         setMicStatus(friendly);
       },
-      onEnd: () => setIsListening(false),
+      onEnd: (finalText) => {
+        setIsListening(false);
+        if (finalText) setInput(finalText);
+      },
     });
 
     if (!rec) return;
@@ -148,15 +205,13 @@ export function FuelMateDrawer({
     }
   };
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
-
   useEffect(() => {
     if (isOpen) {
-      scrollToBottom();
+      unlockAudioPlayback();
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     } else {
       stopSpeaking();
+      setLoadingMsgId(null);
       setSpeakingMsgId(null);
     }
   }, [messages, isOpen]);
@@ -168,18 +223,35 @@ export function FuelMateDrawer({
   };
 
   const handleSpeakMessage = (id, text, msgLang) => {
-    if (speakingMsgId === id) {
+    unlockAudioPlayback();
+    if (speakingMsgId === id || loadingMsgId === id) {
       stopSpeaking();
+      setLoadingMsgId(null);
       setSpeakingMsgId(null);
       return;
     }
+    setMicStatus("");
     speakText(text, {
       language: msgLang || activeLang,
       voiceURI: preferences.ttsVoiceURI,
       rate: preferences.ttsSpeed || 1.0,
-      onStart: () => setSpeakingMsgId(id),
-      onEnd: () => setSpeakingMsgId(null),
-      onError: () => setSpeakingMsgId(null),
+      onLoading: () => {
+        setLoadingMsgId(id);
+        setSpeakingMsgId(null);
+      },
+      onStart: () => {
+        setLoadingMsgId(null);
+        setSpeakingMsgId(id);
+      },
+      onEnd: () => {
+        setLoadingMsgId(null);
+        setSpeakingMsgId(null);
+      },
+      onError: (msg) => {
+        setLoadingMsgId(null);
+        setSpeakingMsgId(null);
+        if (msg) setMicStatus(String(msg));
+      },
     });
   };
 
@@ -203,9 +275,7 @@ export function FuelMateDrawer({
       if (res?.success) {
         onReminderCreated?.(res.reminders);
         setMessages((prev) =>
-          prev.map((m) =>
-            m.id === msgId ? { ...m, reminderConfirmed: true } : m
-          )
+          prev.map((m) => (m.id === msgId ? { ...m, reminderConfirmed: true } : m))
         );
       }
     } catch (err) {
@@ -218,6 +288,8 @@ export function FuelMateDrawer({
   const handleSend = async (textToSend) => {
     const text = textToSend || input;
     if (!text.trim() || loading) return;
+
+    unlockAudioPlayback();
 
     const userMessage = {
       id: `msg-${Date.now()}`,
@@ -240,6 +312,7 @@ export function FuelMateDrawer({
       const res = await api.chatAI(text.trim(), historyPayload, {
         preferredLanguage: activeLang,
         mode: "chat",
+        assistantScope: "general",
         clientContext: currentContext,
       });
       if (res && res.success && res.response) {
@@ -251,8 +324,9 @@ export function FuelMateDrawer({
           id: `resp-${Date.now()}`,
           role: "assistant",
           text: bodyText,
+          spokenText: res.response.spokenText || bodyText,
           language: res.response.language || activeLang,
-          provider: res.response.provider || "Gemini 3.5 Flash Lite",
+          provider: res.response.provider || "FuelMate AI",
           providerMode: res.response.providerMode || "gemini",
           isEmergency: res.response.isEmergency,
           pendingAction: res.response.pendingAction || null,
@@ -292,13 +366,15 @@ export function FuelMateDrawer({
 
   const handleClearHistory = () => {
     stopSpeaking();
+    setLoadingMsgId(null);
     setSpeakingMsgId(null);
     setMessages([
       {
         id: "cleared-welcome",
         role: "assistant",
         text: getWelcomeMessage(activeLang),
-        provider: "FuelMate Sports AI",
+        language: activeLang,
+        provider: "FuelMate AI",
         providerMode: "ready",
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       },
@@ -317,7 +393,13 @@ export function FuelMateDrawer({
       aria-label="FuelMate AI Assistant"
       onClick={onClose}
     >
-      <div className="fuelmate-drawer-panel" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="fuelmate-drawer-panel"
+        onClick={(e) => {
+          e.stopPropagation();
+          unlockAudioPlayback();
+        }}
+      >
         <div className="drawer-header-3d compact">
           <div className="drawer-title-group">
             <div className="holographic-orb-avatar compact">
@@ -389,100 +471,103 @@ export function FuelMateDrawer({
               m.role === "assistant"
                 ? parseMessageAndFollowUps(m.text, m.followUpSuggestions || [])
                 : { bodyText: m.text, parsedFollowUps: [] };
+            const isLoadingThis = loadingMsgId === m.id;
+            const isSpeakingThis = speakingMsgId === m.id;
             return (
-            <div key={m.id} className={`chat-message-row ${m.role}`}>
-              {m.role === "assistant" && (
-                <div className="msg-avatar-badge-3d">
-                  <Bot size={14} />
-                </div>
-              )}
-              <div
-                className={`chat-bubble-3d ${m.role} ${
-                  m.isEmergency ? "emergency-bubble-3d" : ""
-                } ${m.isError ? "error-bubble-3d" : ""}`}
-              >
+              <div key={m.id} className={`chat-message-row ${m.role}`}>
                 {m.role === "assistant" && (
-                  <div className="chat-bubble-meta-3d">
-                    <span className="assistant-provider-tag-3d">
-                      <Zap size={10} /> {m.provider}
-                    </span>
-                    <div className="bubble-actions-group">
-                      <span className="bubble-time">{m.timestamp}</span>
-                      <button
-                        type="button"
-                        className="copy-bubble-btn"
-                        onClick={() => handleSpeakMessage(m.id, bodyText, m.language)}
-                        title={speakingMsgId === m.id ? "Stop voice playback" : "Listen to response"}
-                        aria-label={speakingMsgId === m.id ? "Stop speaking" : "Listen"}
-                      >
-                        {speakingMsgId === m.id ? <Square size={11} /> : <Volume2 size={11} />}
-                      </button>
-                      <button
-                        type="button"
-                        className="copy-bubble-btn"
-                        onClick={() => handleCopyText(m.id, bodyText)}
-                        title="Copy message"
-                        aria-label="Copy message"
-                      >
-                        {copiedId === m.id ? (
-                          <Check size={11} className="icon-green" />
-                        ) : (
-                          <Copy size={11} />
-                        )}
-                      </button>
-                    </div>
+                  <div className="msg-avatar-badge-3d">
+                    <Bot size={14} />
                   </div>
                 )}
-
-                <div className="chat-bubble-text-3d">
-                  {renderFormattedText(bodyText)}
-                </div>
-
-                {m.providerError && (
-                  <div className="provider-notice-note">{m.providerError}</div>
-                )}
-
-                {m.pendingAction?.type === "CREATE_REMINDER" && (
-                  <div className="inline-reminder-confirm-box">
-                    <div>
-                      <strong>{m.pendingAction.title}</strong>
-                      <small>{m.pendingAction.timeLabel}</small>
-                    </div>
-                    {m.reminderConfirmed ? (
-                      <span className="status-pill active">
-                        <Check size={12} /> Saved
+                <div
+                  className={`chat-bubble-3d ${m.role} ${m.isEmergency ? "emergency-bubble-3d" : ""} ${m.isError ? "error-bubble-3d" : ""
+                    }`}
+                >
+                  {m.role === "assistant" && (
+                    <div className="chat-bubble-meta-3d">
+                      <span className="assistant-provider-tag-3d">
+                        <Zap size={10} /> {m.provider}
                       </span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="primary-button small-btn"
-                        disabled={savingReminderId === m.id}
-                        onClick={() => handleConfirmReminder(m.id, m.pendingAction)}
-                      >
-                        <BellPlus size={12} />
-                        {savingReminderId === m.id ? "Saving..." : "Confirm Reminder"}
-                      </button>
-                    )}
-                  </div>
-                )}
+                      <div className="bubble-actions-group">
+                        <span className="bubble-time">{m.timestamp}</span>
+                        <button
+                          type="button"
+                          className="copy-bubble-btn"
+                          onClick={() => handleSpeakMessage(m.id, m.spokenText || bodyText, m.language)}
+                          title={
+                            isLoadingThis
+                              ? "Preparing voice (click to cancel)"
+                              : isSpeakingThis
+                                ? "Stop voice playback"
+                                : "Listen to response"
+                          }
+                          aria-label={isLoadingThis ? "Loading voice" : isSpeakingThis ? "Stop speaking" : "Listen"}
+                        >
+                          {isLoadingThis ? (
+                            <RefreshCw size={11} className="spin" />
+                          ) : isSpeakingThis ? (
+                            <Square size={11} />
+                          ) : (
+                            <Volume2 size={11} />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="copy-bubble-btn"
+                          onClick={() => handleCopyText(m.id, bodyText)}
+                          title="Copy message"
+                          aria-label="Copy message"
+                        >
+                          {copiedId === m.id ? <Check size={11} className="icon-green" /> : <Copy size={11} />}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-                {parsedFollowUps.length > 0 && (
-                  <div className="followup-chips-row">
-                    {parsedFollowUps.map((s, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        className="followup-chip-btn"
-                        onClick={() => handleSend(s)}
-                        disabled={loading}
-                      >
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                  <div className="chat-bubble-text-3d">{renderFormattedText(bodyText)}</div>
+
+                  {m.pendingAction?.type === "CREATE_REMINDER" && (
+                    <div className="inline-reminder-confirm-box">
+                      <div>
+                        <strong>{m.pendingAction.title}</strong>
+                        <small>{m.pendingAction.timeLabel}</small>
+                      </div>
+                      {m.reminderConfirmed ? (
+                        <span className="status-pill active">
+                          <Check size={12} /> Saved
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="primary-button small-btn"
+                          disabled={savingReminderId === m.id}
+                          onClick={() => handleConfirmReminder(m.id, m.pendingAction)}
+                        >
+                          <BellPlus size={12} />
+                          {savingReminderId === m.id ? "Saving..." : "Confirm Reminder"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {parsedFollowUps.length > 0 && (
+                    <div className="followup-chips-row">
+                      {parsedFollowUps.map((s, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          className="followup-chip-btn"
+                          onClick={() => handleSend(s)}
+                          disabled={loading}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
             );
           })}
 
@@ -517,8 +602,8 @@ export function FuelMateDrawer({
               type="text"
               placeholder={
                 activeLang === "ta"
-                  ? "உணவு, நீர்ச்சத்து, தூக்கம் குறித்து தமிழில் கேளுங்கள்..."
-                  : "Ask FuelMate about meals, hydration, sleep, or reminders..."
+                  ? "எந்த கேள்வியும் கேளுங்கள் — அன்றாட வாழ்க்கை, படிப்பு, உணவு, தூக்கம் அல்லது recovery..."
+                  : "Ask anything — daily life, studies, coding, health, or your recovery..."
               }
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -548,7 +633,7 @@ export function FuelMateDrawer({
           <div className="drawer-disclaimer-row-3d">
             <ShieldCheck size={12} className="icon-emerald" />
             <span>
-              Decision-support prototype. Non-diagnostic. Grounded in authorized check-in data.
+              General AI assistant + non-diagnostic recovery decision-support (uses your data only when asked).
             </span>
           </div>
         </div>

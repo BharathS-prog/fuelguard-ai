@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+﻿import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   Activity,
   Zap,
@@ -30,7 +30,12 @@ import {
 
 import { api, getStoredUser, getStoredToken, setStoredToken, setStoredUser } from "./api/client";
 import { loadLocalPreferences, saveLocalPreferences } from "./services/preferencesService";
-import { dispatchVoiceOrVisualAlert, stopSpeaking } from "./services/voiceService";
+import {
+  dispatchVoiceOrVisualAlert,
+  stopSpeaking,
+  unlockAudioPlayback,
+  monitorAndSpeakCriticalStatus,
+} from "./services/voiceService";
 import { EmergencyBanner } from "./components/EmergencyBanner";
 import { RoleSwitcher, DEMO_USERS } from "./components/RoleSwitcher";
 import { VoiceCheckInModal } from "./components/VoiceCheckInModal";
@@ -58,9 +63,35 @@ import { NotificationsPage } from "./views/NotificationsPage";
 import { AdminHealthPage } from "./views/AdminHealthPage";
 import { MLWorkbenchPage } from "./views/MLWorkbenchPage";
 
-const WS_URL =
-  import.meta.env.VITE_WS_URL ||
-  `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}`;
+const WS_URL = (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") ? "ws://localhost:3002" : `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}`;
+
+function getLocalDateKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
+}
+
+function normalizeSensorReading(data = {}, timestamp = new Date().toISOString()) {
+  const motion = Number(data.motionIndex ?? data.motion) || 0;
+  const riskLevel = Number(data.riskLevel) || 0;
+  const buzzerSilenced = Boolean(data.buzzerSilenced);
+  return {
+    ...data,
+    temperature: Number(data.temperature) || 0,
+    accelerationX: Number(data.accelerationX) || 0,
+    accelerationY: Number(data.accelerationY) || 0,
+    accelerationZ: Number(data.accelerationZ) || 0,
+    motion,
+    motionIndex: motion,
+    riskLevel,
+    riskName: data.riskName || "STABLE",
+    message: data.message || "Active monitoring",
+    buzzerSilenced,
+    buzzerActive: Boolean(data.buzzerActive ?? (riskLevel >= 2 && !buzzerSilenced)),
+    timestamp,
+  };
+}
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -76,12 +107,20 @@ class ErrorBoundary extends React.Component {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="dash-card error-boundary-card" style={{ padding: "32px", textAlign: "center", margin: "24px auto", maxWidth: "600px" }}>
-          <h3 style={{ color: "var(--neon-coral)", marginBottom: "12px" }}>View Temporarily Interrupted</h3>
+        <div
+          className="dash-card error-boundary-card"
+          style={{ padding: "32px", textAlign: "center", margin: "24px auto", maxWidth: "600px" }}
+        >
+          <h3 style={{ color: "var(--neon-coral)", marginBottom: "12px" }}>
+            View Temporarily Interrupted
+          </h3>
           <p style={{ color: "var(--text-secondary)", marginBottom: "20px" }}>
             {this.state.error?.message || "An unexpected error occurred rendering this view."}
           </p>
-          <button className="primary-button" onClick={() => this.setState({ hasError: false, error: null })}>
+          <button
+            className="primary-button"
+            onClick={() => this.setState({ hasError: false, error: null })}
+          >
             Reload View
           </button>
         </div>
@@ -97,10 +136,12 @@ const initialSensorData = {
   accelerationY: 0,
   accelerationZ: 9.81,
   motion: 0,
+  motionIndex: 0,
   riskLevel: 0,
   riskName: "STABLE",
   message: "Normal operation",
   buzzerSilenced: false,
+  buzzerActive: false,
 };
 
 export function App() {
@@ -136,7 +177,7 @@ export function App() {
   const [riskHistory, setRiskHistory] = useState([]);
   const [emergencyData, setEmergencyData] = useState(null);
 
-  // Hardware / Wokwi IoT Sensor Stream States (Preserved verbatim)
+  // Hardware / Wokwi IoT Sensor Stream States
   const [sensorData, setSensorData] = useState(initialSensorData);
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(true);
@@ -146,15 +187,31 @@ export function App() {
   const [sensorAlerts, setSensorAlerts] = useState([]);
 
   const socketRef = useRef(null);
+  const preferencesRef = useRef(preferences);
 
-  // Connect & maintain WebSocket on Port 3001
+  useEffect(() => {
+    preferencesRef.current = preferences;
+  }, [preferences]);
+
+  // Unlock browser audio on first user gesture so critical voice alerts can play
+  useEffect(() => {
+    const onFirstGesture = () => unlockAudioPlayback();
+    window.addEventListener("pointerdown", onFirstGesture, { once: true });
+    window.addEventListener("keydown", onFirstGesture, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", onFirstGesture);
+      window.removeEventListener("keydown", onFirstGesture);
+    };
+  }, []);
+
+  // Connect & maintain WebSocket
   const connectWebSocket = useCallback(() => {
     if (socketRef.current) {
       const old = socketRef.current;
       socketRef.current = null;
       try {
         old.close();
-      } catch {}
+      } catch { }
     }
 
     setConnecting(true);
@@ -183,19 +240,7 @@ export function App() {
       try {
         const data = JSON.parse(event.data);
         const now = new Date();
-
-        const reading = {
-          temperature: Number(data.temperature) || 0,
-          accelerationX: Number(data.accelerationX) || 0,
-          accelerationY: Number(data.accelerationY) || 0,
-          accelerationZ: Number(data.accelerationZ) || 0,
-          motion: Number(data.motion) || 0,
-          riskLevel: Number(data.riskLevel) || 0,
-          riskName: data.riskName || "STABLE",
-          message: data.message || "Active monitoring",
-          buzzerSilenced: Boolean(data.buzzerSilenced),
-          timestamp: now.toISOString(),
-        };
+        const reading = normalizeSensorReading(data, now.toISOString());
 
         setSensorData(reading);
         setConnected(true);
@@ -207,27 +252,35 @@ export function App() {
           return updated.slice(-100);
         });
 
-        // Trigger alert if hardware risk changes
-        if (data.riskLevel >= 2) {
+        // Log hardware risk alerts and dispatch non-critical alerts (critical alerts
+        // are spoken in full detail by monitorAndSpeakCriticalStatus to avoid double playback)
+        if (reading.riskLevel >= 2) {
           setSensorAlerts((prev) => {
             const newAlert = {
               id: Date.now(),
-              riskLevel: data.riskLevel,
-              riskName: data.riskName,
-              message: data.message,
+              riskLevel: reading.riskLevel,
+              riskName: reading.riskName,
+              message: reading.message,
               time: now.toLocaleTimeString(),
             };
             return [newAlert, ...prev].slice(0, 50);
           });
-          dispatchVoiceOrVisualAlert({
-            eventKey: `sensor-${data.riskLevel}-${Math.floor(Date.now() / 60000)}`,
-            category: "deviceAlerts",
-            title: `Sensor Alert: ${data.riskName}`,
-            message: data.message || "Elevated sensor reading detected.",
-            isUrgent: data.riskLevel >= 4,
-            preferences: loadLocalPreferences(),
-            onVisualAlert: (alertObj) => setVisualToast(alertObj),
-          });
+
+          const isCriticalIoT =
+            reading.riskLevel >= 3 ||
+            String(reading.riskName || "").toUpperCase().includes("CRITICAL");
+
+          if (!isCriticalIoT) {
+            dispatchVoiceOrVisualAlert({
+              eventKey: `sensor-${reading.riskLevel}-${Math.floor(Date.now() / 60000)}`,
+              category: "deviceAlerts",
+              title: `Sensor Alert: ${reading.riskName}`,
+              message: reading.message || "Elevated sensor reading detected.",
+              isUrgent: false,
+              preferences: preferencesRef.current || loadLocalPreferences(),
+              onVisualAlert: (alertObj) => setVisualToast(alertObj),
+            });
+          }
         }
       } catch (err) {
         console.warn("Sensor parse error:", err);
@@ -250,7 +303,6 @@ export function App() {
 
   useEffect(() => {
     connectWebSocket();
-    // Preload sensor history buffer so waveforms display immediately
     fetch("/api/history")
       .then((r) => {
         if (!r.ok) {
@@ -260,8 +312,11 @@ export function App() {
       })
       .then((data) => {
         if (data.history && data.history.length > 0) {
-          setSensorHistory(data.history);
-          const last = data.history[data.history.length - 1];
+          const normalizedHistory = data.history.map((item) =>
+            normalizeSensorReading(item, item.timestamp || new Date().toISOString())
+          );
+          setSensorHistory(normalizedHistory);
+          const last = normalizedHistory[normalizedHistory.length - 1];
           if (last) {
             setSensorData(last);
             setLastUpdated(new Date());
@@ -308,16 +363,49 @@ export function App() {
     }
   }, []);
 
+  // Detailed critical voice & visual alerts (works even when Voice modal is closed)
+  useEffect(() => {
+    monitorAndSpeakCriticalStatus({
+      sensorData,
+      latestRisk,
+      latestCheckIn: checkIns[0] || null,
+      preferences,
+      onVisualAlert: (alertObj) => setVisualToast(alertObj),
+    });
+  }, [
+    sensorData?.riskLevel,
+    sensorData?.riskName,
+    sensorData?.temperature,
+    sensorData?.motionIndex,
+    sensorData?.buzzerActive,
+    latestRisk?.score,
+    latestRisk?.band,
+    checkIns[0]?.sleepHours,
+    checkIns[0]?.fatigue,
+    preferences?.preferredLanguage,
+    preferences?.criticalVoiceAlertsEnabled,
+  ]);
+
+  // Non-critical elevated risk & fatigue proactive alerts
   useEffect(() => {
     if (!latestRisk) return;
-    const isHighRisk = latestRisk.band === "RED" || latestRisk.band === "ORANGE" || latestRisk.score >= 50;
+    const isCriticalRisk =
+      String(latestRisk.band || "").toUpperCase() === "RED" ||
+      Number(latestRisk.score) >= 80;
+    if (isCriticalRisk) return; // Handled by monitorAndSpeakCriticalStatus above
+
+    const isElevated = latestRisk.band === "ORANGE" || latestRisk.score >= 50;
     const latestCi = checkIns[0];
     const isDeclined = latestCi?.performanceChange === "declined" || latestCi?.fatigue >= 8;
 
-    if (isHighRisk || isDeclined) {
-      const nowStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-      const metricSummary = isHighRisk
-        ? `Recovery Risk Score spiked to ${latestRisk.score}/100 (${latestRisk.band})`
+    if (isElevated || isDeclined) {
+      const nowStr = new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+      const metricSummary = isElevated
+        ? `Recovery Risk Score elevated to ${latestRisk.score}/100 (${latestRisk.band})`
         : `Fatigue (${latestCi?.fatigue}/10) or Declined Performance detected`;
       const actionGuidance =
         latestRisk.recommendations?.[0] ||
@@ -328,8 +416,8 @@ export function App() {
         category: "riskChanges",
         title: `Proactive Risk Alert (${nowStr})`,
         message: `${metricSummary}. Guidance: ${actionGuidance}`,
-        isUrgent: latestRisk.band === "RED" || Boolean(latestRisk.isEmergency),
-        preferences: loadLocalPreferences(),
+        isUrgent: false,
+        preferences: preferencesRef.current || loadLocalPreferences(),
         onVisualAlert: (alertObj) => setVisualToast(alertObj),
       });
     }
@@ -374,9 +462,9 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    // If no token stored yet, ensure demo token is acquired
     if (!getStoredToken()) {
-      api.demoSwitch("alex@fuelguard.ai", "athlete")
+      api
+        .demoSwitch("alex@fuelguard.ai", "athlete")
         .then((res) => {
           if (res.success && res.token) {
             setStoredToken(res.token);
@@ -386,9 +474,10 @@ export function App() {
             }
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
-    api.getPreferences()
+    api
+      .getPreferences()
       .then((res) => {
         if (res?.success && res.preferences) {
           setPreferences(res.preferences);
@@ -396,13 +485,19 @@ export function App() {
           if (res.preferences.theme) setTheme(res.preferences.theme);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     loadUserData();
   }, [loadUserData, currentUser]);
 
   // Handlers
   const handleCheckInSaved = (newCheckIn, newRisk) => {
-    setCheckIns((prev) => [newCheckIn, ...prev.filter((c) => c.id !== newCheckIn.id)]);
+    if (newCheckIn) {
+      setCheckIns((prev) =>
+        newCheckIn.id
+          ? [newCheckIn, ...prev.filter((c) => c.id !== newCheckIn.id)]
+          : [newCheckIn, ...prev]
+      );
+    }
     if (newRisk) {
       setLatestRisk(newRisk);
       if (newRisk.isEmergency) {
@@ -410,6 +505,48 @@ export function App() {
       }
     }
     loadUserData();
+    setCurrentView("dashboard");
+  };
+
+  // Dedicated async save handler for VoiceCheckInModal so voice check-ins persist to backend
+  const handleVoiceCheckInSave = async (payload) => {
+    const body = {
+      date: getLocalDateKey(),
+      ...payload,
+    };
+    const res = await api.createCheckIn(body);
+    if (!res?.success) {
+      throw new Error(res?.error || "Could not save voice check-in.");
+    }
+
+    const savedCheckIn = res.checkIn || res.data || null;
+    const savedRisk = res.riskAssessment || res.assessment || res.risk || null;
+
+    if (savedCheckIn) {
+      setCheckIns((prev) =>
+        savedCheckIn.id
+          ? [savedCheckIn, ...prev.filter((c) => c.id !== savedCheckIn.id)]
+          : [savedCheckIn, ...prev]
+      );
+    }
+    if (savedRisk) {
+      setLatestRisk(savedRisk);
+      if (savedRisk.isEmergency) {
+        setEmergencyData(savedRisk);
+      }
+    }
+
+    await loadUserData();
+    setVisualToast({
+      id: `checkin-saved-${Date.now()}`,
+      category: "checkIn",
+      title: "Voice Check-In Updated",
+      message: savedRisk
+        ? `Saved check-in. Risk Score refreshed to ${savedRisk.score}/100 (${savedRisk.band}).`
+        : "Today's check-in and dashboard metrics have been updated.",
+      isUrgent: false,
+      timestamp: new Date().toISOString(),
+    });
     setCurrentView("dashboard");
   };
 
@@ -456,18 +593,68 @@ export function App() {
     { id: "nutrition", label: "Nutrition & Hydration", icon: Utensils, roles: ["athlete"] },
     { id: "workouts", label: "Workout Workload", icon: Zap, roles: ["athlete"] },
     { id: "sleep", label: "Sleep & Recovery", icon: Moon, roles: ["athlete"] },
-    { id: "analytics", label: "Analytics Trends", icon: BarChart2, roles: ["athlete", "coach", "healthcare"] },
-    { id: "risk-assessment", label: "Risk Engine Rules", icon: Shield, roles: ["athlete", "coach", "healthcare"] },
-    { id: "wearables", label: "Wearable Center", icon: Watch, roles: ["athlete", "coach", "healthcare", "admin"] },
-    { id: "device", label: "ESP32 IoT Monitor", icon: Cpu, roles: ["athlete", "coach", "healthcare", "admin"] },
-    { id: "report", label: "Weekly Report", icon: FileText, roles: ["athlete", "coach", "healthcare"] },
+    {
+      id: "analytics",
+      label: "Analytics Trends",
+      icon: BarChart2,
+      roles: ["athlete", "coach", "healthcare"],
+    },
+    {
+      id: "risk-assessment",
+      label: "Risk Engine Rules",
+      icon: Shield,
+      roles: ["athlete", "coach", "healthcare"],
+    },
+    {
+      id: "wearables",
+      label: "Wearable Center",
+      icon: Watch,
+      roles: ["athlete", "coach", "healthcare", "admin"],
+    },
+    {
+      id: "device",
+      label: "ESP32 IoT Monitor",
+      icon: Cpu,
+      roles: ["athlete", "coach", "healthcare", "admin"],
+    },
+    {
+      id: "report",
+      label: "Weekly Report",
+      icon: FileText,
+      roles: ["athlete", "coach", "healthcare"],
+    },
     { id: "coach", label: "Coach Roster", icon: Users, roles: ["coach", "admin"] },
-    { id: "healthcare", label: "Clinician View", icon: Stethoscope, roles: ["healthcare", "admin"] },
-    { id: "ml", label: "ML Demonstration", icon: Brain, roles: ["athlete", "coach", "healthcare", "admin"] },
-    { id: "privacy", label: "Privacy & Export", icon: Lock, roles: ["athlete", "coach", "healthcare", "admin"] },
-    { id: "notifications", label: "Alerts & Notifications", icon: Bell, roles: ["athlete", "coach", "healthcare", "admin"] },
+    {
+      id: "healthcare",
+      label: "Clinician View",
+      icon: Stethoscope,
+      roles: ["healthcare", "admin"],
+    },
+    {
+      id: "ml",
+      label: "ML Demonstration",
+      icon: Brain,
+      roles: ["athlete", "coach", "healthcare", "admin"],
+    },
+    {
+      id: "privacy",
+      label: "Privacy & Export",
+      icon: Lock,
+      roles: ["athlete", "coach", "healthcare", "admin"],
+    },
+    {
+      id: "notifications",
+      label: "Alerts & Notifications",
+      icon: Bell,
+      roles: ["athlete", "coach", "healthcare", "admin"],
+    },
     { id: "admin", label: "Service Health", icon: Activity, roles: ["admin"] },
-    { id: "settings", label: "Settings", icon: Settings, roles: ["athlete", "coach", "healthcare", "admin"] },
+    {
+      id: "settings",
+      label: "Settings",
+      icon: Settings,
+      roles: ["athlete", "coach", "healthcare", "admin"],
+    },
   ];
 
   const currentRole = currentUser?.role || "athlete";
@@ -475,11 +662,9 @@ export function App() {
 
   return (
     <div
-      className={`app-root theme-${theme} text-scale-${preferences.textSize || "normal"} ${
-        preferences.reducedMotion ? "reduced-motion" : ""
-      }`}
+      className={`app-root theme-${theme} text-scale-${preferences.textSize || "normal"} ${preferences.reducedMotion ? "reduced-motion" : ""
+        }`}
     >
-      {/* Top Demo Stakeholder Persona Switcher */}
       <RoleSwitcher
         currentUser={currentUser}
         onSwitchRole={handleRoleSwitch}
@@ -487,18 +672,15 @@ export function App() {
         onViewChange={(view) => setCurrentView(view)}
       />
 
-      {/* Emergency Red-Flag Banner (Top Priority) */}
       <EmergencyBanner
         emergencyData={emergencyData}
         onDismiss={() => setEmergencyData(null)}
       />
 
-      {/* Opt-In Visual & Voice Alert Toast */}
       {visualToast && (
         <div
-          className={`alert-toast-banner ${visualToast.isUrgent ? "urgent" : ""} ${
-            voiceModalOpen || fuelMateOpen ? "modal-open" : ""
-          } ${fuelMateOpen ? "drawer-open" : ""}`}
+          className={`alert-toast-banner ${visualToast.isUrgent ? "urgent" : ""} ${voiceModalOpen || fuelMateOpen ? "modal-open" : ""
+            } ${fuelMateOpen ? "drawer-open" : ""}`}
           role="status"
         >
           <div>
@@ -527,8 +709,11 @@ export function App() {
             aria-hidden="true"
           />
         )}
-        {/* Navigation Sidebar */}
-        <aside className={`sidebar ${sidebarCollapsed ? "collapsed" : ""} ${mobileMenuOpen ? "mobile-open" : ""}`}>
+
+        <aside
+          className={`sidebar ${sidebarCollapsed ? "collapsed" : ""} ${mobileMenuOpen ? "mobile-open" : ""
+            }`}
+        >
           <div className="sidebar-top-row">
             <div className="sidebar-brand-block" onClick={() => setCurrentView("landing")}>
               <div className="brand-icon-box">
@@ -575,9 +760,7 @@ export function App() {
 
           <div className="sidebar-footer">
             <div className="user-profile-badge">
-              <div className="user-avatar-initial">
-                {currentUser?.name?.charAt(0) || "U"}
-              </div>
+              <div className="user-avatar-initial">{currentUser?.name?.charAt(0) || "U"}</div>
               {!sidebarCollapsed && (
                 <div className="user-info-text">
                   <strong>{currentUser?.name || "Guest"}</strong>
@@ -597,11 +780,12 @@ export function App() {
           </div>
         </aside>
 
-        {/* Main Content Area */}
         <main className="main-content-viewport">
-          {/* Mobile Top Header */}
           <div className="mobile-top-bar">
-            <button className="menu-toggle-btn" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
+            <button
+              className="menu-toggle-btn"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            >
               {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
             </button>
             <span className="mobile-brand">FUELGUARD AI</span>
@@ -610,172 +794,144 @@ export function App() {
             </button>
           </div>
 
-          {/* View Routing Engine */}
           <div className="content-container">
             <ErrorBoundary key={currentView}>
-            {currentView === "landing" && (
-              <LandingPage
-                onSelectRole={(role) => {
-                  const demo = DEMO_USERS.find((u) => u.role === role);
-                  if (demo) handleRoleSwitch(demo);
-                }}
-                onExploreApp={(targetView) => setCurrentView(targetView)}
-              />
-            )}
+              {currentView === "landing" && (
+                <LandingPage
+                  onSelectRole={(role) => {
+                    const demo = DEMO_USERS.find((u) => u.role === role);
+                    if (demo) handleRoleSwitch(demo);
+                  }}
+                  onExploreApp={(targetView) => setCurrentView(targetView)}
+                />
+              )}
 
-            {currentView === "auth" && (
-              <AuthPage
-                onAuthSuccess={(user) => {
-                  setCurrentUser(user);
-                  setCurrentView("dashboard");
-                }}
-                onCancel={() => setCurrentView("dashboard")}
-              />
-            )}
+              {currentView === "auth" && (
+                <AuthPage
+                  onAuthSuccess={(user) => {
+                    setCurrentUser(user);
+                    setCurrentView("dashboard");
+                  }}
+                  onCancel={() => setCurrentView("dashboard")}
+                />
+              )}
 
-            {currentView === "onboarding" && (
-              <OnboardingPage
-                currentUser={currentUser}
-                onCompleteOnboarding={(updated) => {
-                  setCurrentUser(updated);
-                  setCurrentView("dashboard");
-                }}
-              />
-            )}
+              {currentView === "onboarding" && (
+                <OnboardingPage
+                  currentUser={currentUser}
+                  onCompleteOnboarding={(updated) => {
+                    setCurrentUser(updated);
+                    setCurrentView("dashboard");
+                  }}
+                />
+              )}
 
-            {currentView === "dashboard" && (
-              <DashboardPage
-                currentUser={currentUser}
-                onNavigate={(v) => setCurrentView(v)}
-                onOpenVoiceCheckIn={() => setVoiceModalOpen(true)}
-                onOpenFuelMate={() => setFuelMateOpen(true)}
-                checkIns={checkIns}
-                latestRisk={latestRisk}
-                baseline={baseline}
-              />
-            )}
+              {currentView === "dashboard" && (
+                <DashboardPage
+                  currentUser={currentUser}
+                  onNavigate={(v) => setCurrentView(v)}
+                  onOpenVoiceCheckIn={() => setVoiceModalOpen(true)}
+                  onOpenFuelMate={() => setFuelMateOpen(true)}
+                  checkIns={checkIns}
+                  latestRisk={latestRisk}
+                  baseline={baseline}
+                />
+              )}
 
-            {currentView === "checkin" && (
-              <CheckInPage
-                onCheckInSaved={handleCheckInSaved}
-                onOpenVoice={() => setVoiceModalOpen(true)}
-                existingCheckIn={checkIns[0] || null}
-              />
-            )}
+              {currentView === "checkin" && (
+                <CheckInPage
+                  onCheckInSaved={handleCheckInSaved}
+                  onOpenVoice={() => setVoiceModalOpen(true)}
+                  existingCheckIn={checkIns[0] || null}
+                />
+              )}
 
-            {currentView === "nutrition" && (
-              <NutritionPage
-                checkIns={checkIns}
-                onOpenFuelMate={() => setFuelMateOpen(true)}
-                onNavigate={(v) => setCurrentView(v)}
-              />
-            )}
+              {currentView === "nutrition" && (
+                <NutritionPage
+                  checkIns={checkIns}
+                  onOpenFuelMate={() => setFuelMateOpen(true)}
+                  onNavigate={(v) => setCurrentView(v)}
+                />
+              )}
 
-            {currentView === "workouts" && (
-              <WorkoutPage
-                checkIns={checkIns}
-                baseline={baseline}
-                onNavigate={(v) => setCurrentView(v)}
-              />
-            )}
+              {currentView === "workouts" && (
+                <WorkoutPage
+                  checkIns={checkIns}
+                  baseline={baseline}
+                  onNavigate={(v) => setCurrentView(v)}
+                />
+              )}
 
-            {currentView === "sleep" && (
-              <SleepPage
-                checkIns={checkIns}
-                baseline={baseline}
-                onNavigate={(v) => setCurrentView(v)}
-              />
-            )}
+              {currentView === "sleep" && (
+                <SleepPage
+                  checkIns={checkIns}
+                  baseline={baseline}
+                  onNavigate={(v) => setCurrentView(v)}
+                />
+              )}
 
-            {currentView === "analytics" && (
-              <AnalyticsPage
-                checkIns={checkIns}
-                riskHistory={riskHistory}
-                baseline={baseline}
-              />
-            )}
+              {currentView === "analytics" && (
+                <AnalyticsPage
+                  checkIns={checkIns}
+                  riskHistory={riskHistory}
+                  baseline={baseline}
+                />
+              )}
 
-            {currentView === "risk-assessment" && (
-              <RiskAssessmentPage
-                latestRisk={latestRisk}
-                checkIns={checkIns}
-              />
-            )}
+              {currentView === "risk-assessment" && (
+                <RiskAssessmentPage latestRisk={latestRisk} checkIns={checkIns} />
+              )}
 
-            {currentView === "wearables" && (
-              <WearablesPage
-                onNavigate={(v) => setCurrentView(v)}
-              />
-            )}
+              {currentView === "wearables" && (
+                <WearablesPage onNavigate={(v) => setCurrentView(v)} />
+              )}
 
-            {(currentView === "device" || currentView === "monitor") && (
-              <WokwiMonitorPage
-                sensorData={sensorData}
-                connected={connected}
-                connecting={connecting}
-                lastUpdated={lastUpdated}
-                error={wsError}
-                history={sensorHistory}
-                alerts={sensorAlerts}
-                onReconnect={connectWebSocket}
-              />
-            )}
+              {(currentView === "device" || currentView === "monitor") && (
+                <WokwiMonitorPage
+                  sensorData={sensorData}
+                  connected={connected}
+                  connecting={connecting}
+                  lastUpdated={lastUpdated}
+                  error={wsError}
+                  history={sensorHistory}
+                  alerts={sensorAlerts}
+                  onReconnect={connectWebSocket}
+                />
+              )}
 
-            {currentView === "report" && (
-              <WeeklyReportPage
-                currentUser={currentUser}
-              />
-            )}
+              {currentView === "report" && <WeeklyReportPage currentUser={currentUser} />}
 
-            {currentView === "coach" && (
-              <CoachDashboardPage
-                currentUser={currentUser}
-              />
-            )}
+              {currentView === "coach" && <CoachDashboardPage currentUser={currentUser} />}
 
-            {currentView === "healthcare" && (
-              <HealthcarePage
-                currentUser={currentUser}
-              />
-            )}
+              {currentView === "healthcare" && <HealthcarePage currentUser={currentUser} />}
 
-            {currentView === "privacy" && (
-              <PrivacyPage
-                currentUser={currentUser}
-                onAccountDeleted={handleLogout}
-              />
-            )}
+              {currentView === "privacy" && (
+                <PrivacyPage currentUser={currentUser} onAccountDeleted={handleLogout} />
+              )}
 
-            {currentView === "settings" && (
-              <SettingsPage
-                theme={theme}
-                onThemeChange={(newTheme) => handleUpdatePreferences({ theme: newTheme })}
-                preferences={preferences}
-                onUpdatePreferences={handleUpdatePreferences}
-              />
-            )}
+              {currentView === "settings" && (
+                <SettingsPage
+                  theme={theme}
+                  onThemeChange={(newTheme) => handleUpdatePreferences({ theme: newTheme })}
+                  preferences={preferences}
+                  onUpdatePreferences={handleUpdatePreferences}
+                />
+              )}
 
-            {currentView === "notifications" && (
-              <NotificationsPage />
-            )}
+              {currentView === "notifications" && <NotificationsPage />}
 
-            {currentView === "admin" && (
-              <AdminHealthPage />
-            )}
+              {currentView === "admin" && <AdminHealthPage />}
 
-            {currentView === "ml" && (
-              <MLWorkbenchPage />
-            )}
+              {currentView === "ml" && <MLWorkbenchPage />}
             </ErrorBoundary>
           </div>
         </main>
       </div>
 
-      {/* 3D Floating FuelMate AI Holographic Orb */}
       <button
         className="floating-ai-orb-btn"
         onClick={() => setFuelMateOpen(true)}
-        title="Chat with FuelMate AI Sports Assistant"
+        title="Chat with FuelMate AI Assistant"
         aria-label="Open FuelMate AI Assistant"
       >
         <div className="orb-halo-pulse"></div>
@@ -785,11 +941,10 @@ export function App() {
         </div>
         <div className="orb-label-content">
           <span className="orb-title">FuelMate AI</span>
-          <span className="orb-subtitle">Sports Agent</span>
+          <span className="orb-subtitle">AI Assistant</span>
         </div>
       </button>
 
-      {/* Persistent FuelMate Assistant Drawer */}
       <FuelMateDrawer
         isOpen={fuelMateOpen}
         onClose={() => setFuelMateOpen(false)}
@@ -799,11 +954,10 @@ export function App() {
         onReminderCreated={(reminders) => handleUpdatePreferences({ reminders })}
       />
 
-      {/* Natural Language Voice Check-In & Conversational Assistant Modal */}
       <VoiceCheckInModal
         isOpen={voiceModalOpen}
         onClose={() => setVoiceModalOpen(false)}
-        onSaveCheckIn={handleCheckInSaved}
+        onSaveCheckIn={handleVoiceCheckInSave}
         preferences={preferences}
         onUpdatePreferences={handleUpdatePreferences}
         onReminderCreated={(reminders) => handleUpdatePreferences({ reminders })}

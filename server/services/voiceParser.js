@@ -1,306 +1,403 @@
 /**
- * FuelGuard AI - Voice Natural Language Check-In Parser
- * Extracts structured fields from spoken transcripts (e.g., "I slept 5 hours, skipped breakfast,
- * trained football for 90 minutes, and my fatigue is 8") with ambiguity detection.
- * Requires user confirmation review before saving.
+ * FuelGuard AI - Fast Voice Check-In Parser (Direct Gemini REST + Hardened Fallback)
  */
+const dns = require("dns");
+try {
+  dns.setDefaultResultOrder("ipv4first");
+} catch {
+  // Ignore on runtimes that do not support setDefaultResultOrder
+}
 
-// Word to number mapping
+const { config } = require("../config/env");
+
 const NUMBER_WORDS = {
-  zero: 0,
-  one: 1,
-  two: 2,
-  three: 3,
-  four: 4,
-  five: 5,
-  six: 6,
-  seven: 7,
-  eight: 8,
-  nine: 9,
-  ten: 10,
-  twenty: 20,
-  thirty: 30,
-  forty: 40,
-  fifty: 50,
-  sixty: 60,
-  seventy: 70,
-  eighty: 80,
-  ninety: 90,
-  "one hundred": 100,
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7,
+  eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70,
+  eighty: 80, ninety: 90, "one hundred": 100,
+};
+
+const VALID_MEALS = ["Breakfast", "Lunch", "Dinner", "Snacks"];
+
+const LANGUAGE_LABELS = {
+  en: "English", ta: "Tamil", hi: "Hindi", te: "Telugu",
+  ml: "Malayalam", kn: "Kannada", bn: "Bengali", mr: "Marathi",
 };
 
 function parseSpokenNumber(text) {
-  if (!text) return null;
-  const directNum = Number.parseFloat(text);
-  if (!Number.isNaN(directNum)) return directNum;
-
-  const lower = text.toLowerCase().trim();
-  if (NUMBER_WORDS[lower] !== undefined) {
-    return NUMBER_WORDS[lower];
+  if (text === null || text === undefined) return null;
+  const s = String(text).trim().toLowerCase();
+  const numMatch = s.match(/-?\d+(?:\.\d+)?/);
+  if (numMatch) {
+    const n = Number.parseFloat(numMatch[0]);
+    return Number.isNaN(n) ? null : n;
   }
+  if (s === "half" || s === "half an" || s === "half an hour") return 0.5;
+  if (NUMBER_WORDS[s] !== undefined) return NUMBER_WORDS[s];
 
-  // Handle compound words like "ninety minutes"
-  for (const [word, val] of Object.entries(NUMBER_WORDS)) {
-    if (lower.includes(word)) return val;
+  const tokens = s.split(/[\s-]+/);
+  if (tokens.length === 2 && NUMBER_WORDS[tokens[0]] !== undefined && NUMBER_WORDS[tokens[1]] !== undefined) {
+    return NUMBER_WORDS[tokens[0]] + NUMBER_WORDS[tokens[1]];
   }
   return null;
 }
 
-/**
- * Extracts structured check-in parameters from speech transcripts.
- */
-function parseVoiceTranscript(rawTranscript = "") {
+function normalizeExtractedFields(raw = {}) {
+  const cleaned = {};
+  const setBoundedInt = (key, val, min, max) => {
+    if (val === null || val === undefined || val === "") return;
+    const n = Math.round(Number(val));
+    if (!Number.isNaN(n) && n >= min && n <= max) cleaned[key] = n;
+  };
+  const setBoundedNum = (key, val, min, max, roundFn = (x) => x) => {
+    if (val === null || val === undefined || val === "") return;
+    const n = Number(val);
+    if (!Number.isNaN(n) && n >= min && n <= max) cleaned[key] = roundFn(n);
+  };
+
+  setBoundedNum("sleepHours", raw.sleepHours, 0, 24, (v) => Math.round(v * 2) / 2);
+  if (typeof raw.activityType === "string" && raw.activityType.trim()) {
+    cleaned.activityType = raw.activityType.trim().slice(0, 60);
+  }
+  setBoundedInt("workoutDuration", raw.workoutDuration, 0, 600);
+  setBoundedInt("perceivedIntensity", raw.perceivedIntensity, 1, 10);
+  setBoundedInt("fatigue", raw.fatigue, 1, 10);
+  setBoundedInt("soreness", raw.soreness, 1, 10);
+  setBoundedInt("skippedMealsCount", raw.skippedMealsCount, 0, 6);
+  setBoundedNum("hydrationLiters", raw.hydrationLiters, 0, 15, (v) => Math.round(v * 100) / 100);
+
+  if (Array.isArray(raw.skippedMeals) && raw.skippedMeals.length > 0) {
+    const out = [];
+    for (const m of raw.skippedMeals) {
+      const low = String(m || "").toLowerCase();
+      if (low.includes("break") || low.includes("morn")) out.push("Breakfast");
+      else if (low.includes("lunch") || low.includes("afternoon")) out.push("Lunch");
+      else if (low.includes("din") || low.includes("night")) out.push("Dinner");
+      else if (low.includes("snack")) out.push("Snacks");
+      else if (VALID_MEALS.includes(m)) out.push(m);
+    }
+    const unique = [...new Set(out)];
+    if (unique.length > 0) cleaned.skippedMeals = unique;
+  }
+
+  if (typeof raw.postWorkoutFueling === "boolean") cleaned.postWorkoutFueling = raw.postWorkoutFueling;
+  if (typeof raw.hasIllnessOrInjury === "boolean") cleaned.hasIllnessOrInjury = raw.hasIllnessOrInjury;
+  if (typeof raw.illnessDetails === "string" && raw.illnessDetails.trim()) {
+    cleaned.illnessDetails = raw.illnessDetails.trim().slice(0, 140);
+  }
+  if (typeof raw.injuryDetails === "string" && raw.injuryDetails.trim()) {
+    cleaned.injuryDetails = raw.injuryDetails.trim().slice(0, 140);
+  }
+  return cleaned;
+}
+
+function buildSpokenSummary(extracted, recognizedFields, language = "en") {
+  if (recognizedFields.length === 0) {
+    return language === "ta"
+      ? "செக்-இன் தகவல்கள் கிடைக்கவில்லை. தூக்கம், பயிற்சி, உணவு அல்லது சோர்வை மீண்டும் கூறுங்கள்."
+      : "No check-in values detected. Please mention sleep, workout, meals, hydration, or fatigue.";
+  }
+
+  const parts = [];
+  if (language === "ta") {
+    if (extracted.sleepHours !== undefined) parts.push(`தூக்கம் ${extracted.sleepHours} மணி நேரம்`);
+    if (extracted.activityType) parts.push(`பயிற்சி ${extracted.activityType}`);
+    if (extracted.workoutDuration !== undefined) parts.push(`நேரம் ${extracted.workoutDuration} நிமிடங்கள்`);
+    if (extracted.perceivedIntensity !== undefined) parts.push(`தீவிரம் ${extracted.perceivedIntensity}`);
+    if (extracted.fatigue !== undefined) parts.push(`சோர்வு ${extracted.fatigue}`);
+    if (extracted.soreness !== undefined) parts.push(`தசை வலி ${extracted.soreness}`);
+    if (extracted.hydrationLiters !== undefined) parts.push(`தண்ணீர் ${extracted.hydrationLiters} லிட்டர்`);
+    if (extracted.skippedMeals?.length) parts.push(`தவிர்த்த உணவு ${extracted.skippedMeals.join(", ")}`);
+    if (extracted.postWorkoutFueling !== undefined) {
+      parts.push(extracted.postWorkoutFueling ? "பயிற்சிக்குப் பின் உணவு எடுத்தீர்கள்" : "பயிற்சிக்குப் பின் உணவு தவிர்க்கப்பட்டது");
+    }
+    if (extracted.hasIllnessOrInjury) parts.push("உடல்நலக் குறைவு அல்லது காயம் பதிவு செய்யப்பட்டது");
+    return `பதிவானது: ${parts.join(", ")}. சரிபார்த்து சேமிக்கவும்.`;
+  }
+
+  if (extracted.sleepHours !== undefined) parts.push(`sleep ${extracted.sleepHours} hours`);
+  if (extracted.activityType) parts.push(`activity ${extracted.activityType}`);
+  if (extracted.workoutDuration !== undefined) parts.push(`duration ${extracted.workoutDuration} minutes`);
+  if (extracted.perceivedIntensity !== undefined) parts.push(`intensity ${extracted.perceivedIntensity} out of 10`);
+  if (extracted.fatigue !== undefined) parts.push(`fatigue ${extracted.fatigue} out of 10`);
+  if (extracted.soreness !== undefined) parts.push(`soreness ${extracted.soreness} out of 10`);
+  if (extracted.hydrationLiters !== undefined) parts.push(`hydration ${extracted.hydrationLiters} liters`);
+  if (extracted.skippedMeals?.length) parts.push(`skipped ${extracted.skippedMeals.join(" and ")}`);
+  if (extracted.skippedMealsCount !== undefined && !extracted.skippedMeals?.length) {
+    parts.push(`${extracted.skippedMealsCount} meals skipped`);
+  }
+  if (extracted.postWorkoutFueling !== undefined) {
+    parts.push(extracted.postWorkoutFueling ? "post-workout fueling completed" : "post-workout fueling skipped");
+  }
+  if (extracted.hasIllnessOrInjury) parts.push("illness or injury noted");
+
+  return `Extracted ${parts.join(", ")}. Review and save.`;
+}
+
+function parseVoiceTranscript(rawTranscript = "", language = "en") {
   const text = String(rawTranscript).toLowerCase().trim();
   if (!text) {
     return {
-      success: false,
-      transcript: "",
-      extracted: {},
-      ambiguous: [],
-      missing: ["all fields"],
-      confidence: 0,
-      requiresReview: true,
+      success: false, transcript: "", extracted: {}, recognizedFields: [],
+      ambiguous: [], confidence: 0, requiresReview: true, parserMode: "regex",
+      spokenSummary: buildSpokenSummary({}, [], language),
     };
   }
 
   const extracted = {};
   const ambiguous = [];
-  const recognizedFields = [];
 
-  // 1. Sleep hours extraction
-  // Handles: "slept only five hours", "slept for 5 hours", "5 hours of sleep", "5h sleep", "thookam 6 hours"
   const sleepRegex =
-    /(?:slept|sleep|sleeping|got|had|thookam)(?:\s+(?:only|for|around|about|was|is))*\s+(\d+(?:\.\d+)?|\w+)\s*(?:hours|hrs|hr|h)?|(\d+(?:\.\d+)?|\w+)\s*(?:hours|hrs|hr|h)\s*(?:of\s+)?(?:sleep|thookam)/i;
+    /(?:slept|sleep|sleeping|thookam|thoonginen|thunginen|except\s+for|slip)(?:\s+(?:only|for|around|about|was|is|just))*\s+(\d+(?:\.\d+)?|half|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(?:hours|hrs|hr|h|mani(?:\s*neram)?)?|(\d+(?:\.\d+)?|half|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(?:hours|hrs|hr|h|mani(?:\s*neram)?)\s*(?:of\s+)?(?:sleep|thookam)|(\d+(?:\.\d+)?)\s*(?:மணி\s*நேரம்|மணி)\s*(?:மட்டுமே\s*)?(?:தூங்க|தூக்கம்)/i;
   const sleepMatch = text.match(sleepRegex);
   if (sleepMatch) {
-    const rawSleep = sleepMatch[1] || sleepMatch[2];
-    const hours = parseSpokenNumber(rawSleep);
-    if (hours !== null && hours >= 0 && hours <= 24) {
-      extracted.sleepHours = hours;
-      recognizedFields.push("sleepHours");
-    } else {
-      ambiguous.push({ field: "sleepHours", raw: sleepMatch[0], issue: "Unreasonable or unclear sleep duration" });
-    }
+    const hours = parseSpokenNumber(sleepMatch[1] || sleepMatch[2] || sleepMatch[3]);
+    if (hours !== null && hours >= 0 && hours <= 24) extracted.sleepHours = hours;
+  } else if (/^\s*for\s+(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(?:hours|hrs|hr)/i.test(text)) {
+    const leadMatch = text.match(/^\s*for\s+(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(?:hours|hrs|hr)/i);
+    const hours = parseSpokenNumber(leadMatch?.[1]);
+    if (hours !== null && hours >= 1 && hours <= 16) extracted.sleepHours = hours;
   }
 
-  // 2. Skipped meals extraction
-  // Pattern: "skipped breakfast", "missed lunch", "no dinner", "didn't eat breakfast", "kalai saapidala"
   const skipped = [];
-  if (
-    (text.includes("breakfast") && (text.includes("skipped") || text.includes("missed") || text.includes("no ") || text.includes("didn't eat") || text.includes("did not eat"))) ||
-    text.includes("kalai saapidala")
-  ) {
-    skipped.push("Breakfast");
-  }
-  if (
-    (text.includes("lunch") && (text.includes("skipped") || text.includes("missed") || text.includes("no ") || text.includes("didn't eat") || text.includes("did not eat"))) ||
-    text.includes("mathiyam saapidala")
-  ) {
-    skipped.push("Lunch");
-  }
-  if (
-    (text.includes("dinner") && (text.includes("skipped") || text.includes("missed") || text.includes("no ") || text.includes("didn't eat") || text.includes("did not eat"))) ||
-    text.includes("night saapidala")
-  ) {
-    skipped.push("Dinner");
-  }
-  if (text.includes("snacks") && (text.includes("skipped") || text.includes("missed"))) {
-    skipped.push("Snacks");
-  }
+  const skipCue = /(skipped|missed|skip|no\s+|didn'?t\s+eat|did\s+not\s+eat|saapidala|sapudala|சாப்பிடவில்லை|சாப்பிடல|தவிர்த்த)/.test(text);
+  if (skipCue && /(breakfast|morning meal|tiffin|kalai|காலை\s*உணவு)/.test(text)) skipped.push("Breakfast");
+  if (skipCue && /(lunch|afternoon meal|mathiyam|மதிய\s*உணவு)/.test(text)) skipped.push("Lunch");
+  if (skipCue && /(dinner|night meal|iravu|இரவு\s*உணவு)/.test(text)) skipped.push("Dinner");
+  if (skipCue && text.includes("snack")) skipped.push("Snacks");
+  if (skipped.length > 0) extracted.skippedMeals = skipped;
 
-  // Generic skipped check (e.g., "skipped two meals")
-  const genericSkippedMatch = text.match(/(?:skipped|missed)\s+(\d+|\w+)\s+meals?/i);
-  if (genericSkippedMatch) {
-    const count = parseSpokenNumber(genericSkippedMatch[1]);
-    if (count !== null) {
-      extracted.skippedMealsCount = count;
-      recognizedFields.push("skippedMealsCount");
-    }
-  }
-
-  if (skipped.length > 0) {
-    extracted.skippedMeals = skipped;
-    recognizedFields.push("skippedMeals");
-  }
-
-  // 3. Workout duration & activity extraction
   const sports = [
-    "football",
-    "soccer",
-    "basketball",
-    "running",
-    "jogging",
-    "gym",
-    "weightlifting",
-    "cycling",
-    "swimming",
-    "tennis",
-    "badminton",
-    "cricket",
-    "athletics",
-    "rowing",
-    "hiit",
-    "yoga",
-    "sprints",
-    "cardio",
-    "practice",
-    "training",
-    "workout",
-    "match",
+    ["football", "Football"], ["soccer", "Soccer"], ["basketball", "Basketball"],
+    ["running", "Running"], ["jogging", "Jogging"], ["gym", "Gym"],
+    ["weightlifting", "Weightlifting"], ["cycling", "Cycling"], ["swimming", "Swimming"],
+    ["tennis", "Tennis"], ["badminton", "Badminton"], ["cricket", "Cricket"],
+    ["athletics", "Athletics"], ["hiit", "HIIT"], ["yoga", "Yoga"],
+    ["கால்பந்து", "Football"], ["கிரிக்கெட்", "Cricket"], ["ஓட்டம்", "Running"], ["ஜிம்", "Gym"],
+    ["practice", "Athletic Training"], ["training", "Athletic Training"],
+    ["workout", "Athletic Training"], ["பயிற்சி", "Athletic Training"],
   ];
-
-  for (const s of sports) {
-    if (text.includes(s)) {
-      extracted.activityType = s === "practice" || s === "training" || s === "workout" ? "Athletic Training" : s.charAt(0).toUpperCase() + s.slice(1);
-      recognizedFields.push("activityType");
+  for (const [token, label] of sports) {
+    if (text.includes(token)) {
+      extracted.activityType = label;
       break;
     }
   }
 
-  // Exclude sleep phrases from duration matching
-  const nonSleepText = text.replace(/(?:slept|sleep|sleeping|got|had|thookam)(?:\s+(?:only|for|around|about|was|is))*\s+(?:\d+(?:\.\d+)?|\w+)\s*(?:hours|hrs|hr|h)?/gi, "");
-
-  const durMatch = nonSleepText.match(/(?:trained|worked out|workout|training|session|ran|running|played|cardio|gym|exercise|practice)?(?:\s+for)?\s+(\d+(?:\.\d+)?|\w+)\s*(minutes|mins|min|hours|hr|hrs)/i);
-  if (durMatch) {
-    const rawVal = durMatch[1];
-    const unit = durMatch[2].toLowerCase();
-    let durationMins = parseSpokenNumber(rawVal);
-    if (unit.startsWith("hour") || unit.startsWith("hr")) {
-      if (durationMins) durationMins *= 60;
-    }
-    if (durationMins !== null && durationMins > 0 && durationMins <= 600) {
-      extracted.workoutDuration = durationMins;
-      recognizedFields.push("workoutDuration");
-    }
+  const numAlt = "(\\d+(?:\\.\\d+)?|half(?:\\s+an)?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)";
+  const unitAlt = "(minutes|mins|min|hours|hrs|hr|நிமிடம்|நிமிடங்கள்|மணி\\s*நேரம்)";
+  const durGlobal = new RegExp(`${numAlt}\\s*${unitAlt}`, "gi");
+  const strippedSleep = text.replace(sleepRegex, " ");
+  const candidates = [];
+  for (const m of strippedSleep.matchAll(durGlobal)) {
+    const val = parseSpokenNumber(m[1]);
+    if (val === null) continue;
+    const unit = m[2].toLowerCase();
+    const isMin = unit.startsWith("min") || unit.includes("நிமிட");
+    const mins = isMin ? Math.round(val) : Math.round(val * 60);
+    if (mins > 0 && mins <= 600) candidates.push({ mins, isMin });
+  }
+  if (candidates.length > 0) {
+    extracted.workoutDuration = (candidates.find((c) => c.isMin) || candidates[0]).mins;
   }
 
-  // 4. Fatigue extraction (numeric OR qualitative)
-  const fatigueRegex = /(?:fatigue|tiredness)(?:\s+is|\s+was|\s+level|\s+at)?\s+(\d+|\w+)/i;
-  const fatigueMatch = text.match(fatigueRegex);
+  const fatigueMatch = text.match(
+    /(?:fatigue|fatigues|fatting|fatig|tiredness|சோர்வு)(?:\s+(?:is|was|level|at|than))*\s+(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)\b/i
+  );
   if (fatigueMatch) {
     const fVal = parseSpokenNumber(fatigueMatch[1]);
-    if (fVal !== null && fVal >= 1 && fVal <= 10) {
-      extracted.fatigue = fVal;
-      recognizedFields.push("fatigue");
-    } else if (/(very|high|extreme|bayangara|exhausted)/i.test(text)) {
-      extracted.fatigue = 8;
-      recognizedFields.push("fatigue");
-    } else {
-      ambiguous.push({ field: "fatigue", raw: fatigueMatch[0], issue: "Fatigue score must be between 1 and 10" });
-    }
-  } else if (/(exhausted|very tired|super tired|bayangara fatigue|feeling drained)/i.test(text)) {
-    extracted.fatigue = 8;
-    recognizedFields.push("fatigue");
+    if (fVal !== null && fVal >= 1 && fVal <= 10) extracted.fatigue = Math.round(fVal);
   }
 
-  // 5. Soreness extraction (numeric OR qualitative)
-  const sorenessRegex = /(?:soreness|muscle pain)(?:\s+is|\s+was|\s+level|\s+at)?\s+(\d+|\w+)/i;
-  const sorenessMatch = text.match(sorenessRegex);
+  const sorenessMatch = text.match(
+    /(?:soreness|muscle pain|body pain|தசை வலி|உடல் வலி)(?:\s+(?:is|was|level|at))*\s+(\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)\b/i
+  );
   if (sorenessMatch) {
     const sVal = parseSpokenNumber(sorenessMatch[1]);
-    if (sVal !== null && sVal >= 1 && sVal <= 10) {
-      extracted.soreness = sVal;
-      recognizedFields.push("soreness");
-    }
-  } else if (/(very sore|legs are sore|heavy soreness|muscle ache)/i.test(text)) {
-    extracted.soreness = 7;
-    recognizedFields.push("soreness");
+    if (sVal !== null && sVal >= 1 && sVal <= 10) extracted.soreness = Math.round(sVal);
   }
 
-  // 6. Hydration
-  const hydrationRegex = /(\d+(?:\.\d+)?)\s*(?:liters|litres|l|bottles|glasses)\b/i;
-  const hydMatch = text.match(hydrationRegex);
+  const hydMatch = text.match(/(\d+(?:\.\d+)?)\s*(liters|litres|l\b|bottles|glasses|லிட்டர்)/i);
   if (hydMatch) {
     let lit = Number.parseFloat(hydMatch[1]);
-    if (hydMatch[0].includes("glass")) {
-      lit = Math.round(lit * 0.25 * 10) / 10; // ~250ml per glass
-    } else if (hydMatch[0].includes("bottle")) {
-      lit = Math.round(lit * 0.5 * 10) / 10; // ~500ml per bottle
-    }
-    if (lit > 0 && lit <= 15) {
-      extracted.hydrationLiters = lit;
-      recognizedFields.push("hydrationLiters");
-    }
+    const unit = hydMatch[2].toLowerCase();
+    if (unit.includes("glass")) lit = Math.round(lit * 0.25 * 100) / 100;
+    else if (unit.includes("bottle")) lit = Math.round(lit * 0.5 * 100) / 100;
+    if (!Number.isNaN(lit) && lit >= 0 && lit <= 15) extracted.hydrationLiters = lit;
   }
 
-  // 7. Post-workout fueling
-  if (text.includes("ate after") || text.includes("post-workout meal") || text.includes("protein shake after") || text.includes("recovery shake") || text.includes("had lunch after") || text.includes("had dinner after")) {
-    extracted.postWorkoutFueling = true;
-    recognizedFields.push("postWorkoutFueling");
-  } else if (text.includes("no food after") || text.includes("didn't eat after") || text.includes("did not eat after") || text.includes("skipped post workout") || text.includes("fasted recovery")) {
-    extracted.postWorkoutFueling = false;
-    recognizedFields.push("postWorkoutFueling");
-  }
-
-  // 8. Perceived Intensity / RPE (1-10)
-  const rpeRegex = /(?:rpe|intensity|effort)(?:\s+is|\s+at|\s+level|\s+was)?\s+(\d+|\w+)/i;
-  const rpeMatch = text.match(rpeRegex);
-  if (rpeMatch) {
-    const rVal = parseSpokenNumber(rpeMatch[1]);
-    if (rVal !== null && rVal >= 1 && rVal <= 10) {
-      extracted.perceivedIntensity = rVal;
-      recognizedFields.push("perceivedIntensity");
-    }
-  } else if (text.includes("very hard") || text.includes("all out") || text.includes("maximum effort") || text.includes("exhausting")) {
-    extracted.perceivedIntensity = 9;
-    recognizedFields.push("perceivedIntensity");
-  } else if (text.includes("moderate") || text.includes("steady state") || text.includes("tempo")) {
-    extracted.perceivedIntensity = 6;
-    recognizedFields.push("perceivedIntensity");
-  } else if (text.includes("easy") || text.includes("light recovery") || text.includes("gentle")) {
-    extracted.perceivedIntensity = 3;
-    recognizedFields.push("perceivedIntensity");
-  }
-
-  // 9. Illness or Injury
-  if (text.includes("sick") || text.includes("fever") || text.includes("cold") || text.includes("flu") || text.includes("illness") || text.includes("injured") || text.includes("injury") || text.includes("sprain") || text.includes("strain") || text.includes("hurt my") || text.includes("pain in my")) {
-    extracted.hasIllnessOrInjury = true;
-    recognizedFields.push("hasIllnessOrInjury");
-    if (text.includes("sick") || text.includes("fever") || text.includes("cold") || text.includes("flu")) {
-      extracted.illnessDetails = "Reported feeling sick/ill";
-    } else {
-      extracted.injuryDetails = "Reported pain/injury during training";
-    }
-  }
-
-  // 10. Colloquial / Regional multi-lingual tokens (e.g., Tanglish / Indian English)
-  if (text.includes("thookam") || text.includes("thunginen")) {
-    // Tamil/Tanglish for sleep
-    const tanglishSleepMatch = text.match(/(\d+)\s*(?:hours|mani|hr)/i);
-    if (tanglishSleepMatch && !extracted.sleepHours) {
-      extracted.sleepHours = Number.parseFloat(tanglishSleepMatch[1]);
-      recognizedFields.push("sleepHours");
-    }
-  }
-  if (text.includes("saapidala") || text.includes("sapudala")) {
-    // Tanglish for "did not eat"
-    if (text.includes("kalai") && !skipped.includes("Breakfast")) skipped.push("Breakfast");
-    if (text.includes("mathiyam") && !skipped.includes("Lunch")) skipped.push("Lunch");
-    if (text.includes("night") && !skipped.includes("Dinner")) skipped.push("Dinner");
-    if (skipped.length > 0) {
-      extracted.skippedMeals = skipped;
-      if (!recognizedFields.includes("skippedMeals")) recognizedFields.push("skippedMeals");
-    }
-  }
-  if (text.includes("romba tired") || text.includes("nalla tired") || text.includes("bayangara fatigue")) {
-    extracted.fatigue = 8;
-    if (!recognizedFields.includes("fatigue")) recognizedFields.push("fatigue");
-  }
-
-  const confidence = recognizedFields.length >= 3 ? 0.90 : recognizedFields.length > 0 ? 0.65 : 0.1;
-
+  const normalized = normalizeExtractedFields(extracted);
+  const recognizedFields = Object.keys(normalized);
   return {
     success: recognizedFields.length > 0,
     transcript: rawTranscript,
-    extracted,
+    extracted: normalized,
     recognizedFields,
     ambiguous,
-    requiresReview: true, // Always true to enforce user review before saving!
-    confidence,
-    spokenSummary: `Extracted: ${recognizedFields.map((f) => `${f}: ${JSON.stringify(extracted[f])}`).join(", ") || "No structured fields detected"}. Please review before confirming.`,
+    requiresReview: true,
+    confidence: recognizedFields.length >= 3 ? 0.9 : recognizedFields.length > 0 ? 0.72 : 0.1,
+    parserMode: "regex",
+    spokenSummary: buildSpokenSummary(normalized, recognizedFields, language),
+  };
+}
+
+function getApiKey() {
+  return String(config.GEMINI_API_KEY || process.env.GEMINI_API_KEY || "").trim();
+}
+
+function getCandidateModels() {
+  return [
+    ...new Set(
+      [
+        String(process.env.GEMINI_PARSE_MODEL || "").trim(),
+        String(config.GEMINI_MODEL || process.env.GEMINI_MODEL || "").trim(),
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash",
+      ].filter(Boolean)
+    ),
+  ];
+}
+
+async function callGeminiJSON(parts, timeoutMs = 10000) {
+  const apiKey = getApiKey();
+  if (!apiKey) throw new Error("GEMINI_API_KEY not configured");
+
+  let lastErr = null;
+  for (const model of getCandidateModels()) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Connection: "close" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents: [{ role: "user", parts }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              temperature: 0,
+            },
+          }),
+        }
+      );
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        lastErr = new Error(data?.error?.message || `HTTP ${resp.status} (${model})`);
+        console.warn(`[VoiceParser] ${model} failed:`, lastErr.message);
+        continue;
+      }
+      const rawText = (data?.candidates?.[0]?.content?.parts || [])
+        .filter((p) => typeof p?.text === "string")
+        .map((p) => p.text)
+        .join("")
+        .replace(/```json|```/g, "")
+        .trim();
+      return { parsed: JSON.parse(rawText || "{}"), model };
+    } catch (err) {
+      lastErr = err;
+      const cause = err?.cause?.code || err?.cause?.message || "";
+      console.warn(`[VoiceParser] ${model} error:`, err?.message || err, cause ? `(cause: ${cause})` : "");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastErr || new Error("All Gemini models failed");
+}
+
+function getExtractionSchemaPrompt(language, isAudio = false) {
+  const langName = LANGUAGE_LABELS[language] || "English";
+  return `
+${isAudio ? "Listen carefully to the athlete's voice recording (Tamil, Tanglish, Indian English, or another Indian language). Ignore background music. Transcribe cleanly in the spoken language and extract" : "Extract"} daily athlete check-in parameters.
+Return ONLY valid JSON using these exact keys (null for any value NOT clearly mentioned; never guess):
+{
+  ${isAudio ? '"transcript": "clean accurate transcription of what the speaker said",' : ""}
+  "sleepHours": number 0-24 | null,
+  "activityType": string (e.g. "Football", "Cricket", "Running", "Gym", "Athletic Training") | null,
+  "workoutDuration": integer minutes 0-600 | null,
+  "perceivedIntensity": integer 1-10 | null,
+  "fatigue": integer 1-10 | null,
+  "soreness": integer 1-10 | null,
+  "skippedMeals": array subset of ["Breakfast", "Lunch", "Dinner", "Snacks"] | null,
+  "skippedMealsCount": integer 0-6 | null,
+  "postWorkoutFueling": boolean | null,
+  "hydrationLiters": number 0-15 | null,
+  "hasIllnessOrInjury": boolean | null,
+  "illnessDetails": string | null,
+  "injuryDetails": string | null
+}
+Rules:
+- Convert Tamil/Indian number words accurately: ஒன்று/ஒண்ணு=1, இரண்டு/ரெண்டு=2, மூன்று/மூணு=3, நான்கு/நாலு=4, ஐந்து/அஞ்சு=5, ஆறு=6, ஏழு=7, எட்டு=8, ஒன்பது/ஒம்பது=9, பத்து=10.
+- "காலை உணவு தவிர்த்தேன்"=skipped Breakfast, "மதிய உணவு தவிர்த்தேன்/சாப்பிடவில்லை"=skipped Lunch, "இரவு உணவு தவிர்த்தேன்"=skipped Dinner, "உடல் சோர்வு"=fatigue, "தசை வலி"=soreness, "ஹைட்ரேஷன்/தண்ணீர்"=hydrationLiters.
+- Interpret likely STT typos sensibly (e.g., "fatting is 9" -> fatigue 9).
+- UI Language hint: ${langName}.
+`.trim();
+}
+
+async function parseVoiceTranscriptAsync(rawTranscript = "", language = "en") {
+  const transcript = String(rawTranscript || "").trim();
+  if (!transcript) return parseVoiceTranscript("", language);
+
+  try {
+    const prompt = `${getExtractionSchemaPrompt(language, false)}\n\nTranscript: "${transcript.replace(/"/g, '\\"')}"`;
+    const { parsed, model } = await callGeminiJSON([{ text: prompt }], 8000);
+    const normalized = normalizeExtractedFields(parsed);
+    const recognizedFields = Object.keys(normalized);
+    if (recognizedFields.length === 0) return parseVoiceTranscript(transcript, language);
+
+    return {
+      success: true,
+      transcript: rawTranscript,
+      extracted: normalized,
+      recognizedFields,
+      ambiguous: [],
+      requiresReview: true,
+      confidence: recognizedFields.length >= 2 ? 0.95 : 0.82,
+      parserMode: `gemini:${model}`,
+      spokenSummary: buildSpokenSummary(normalized, recognizedFields, language),
+    };
+  } catch (err) {
+    console.warn("[VoiceParser] Gemini text parse failed, using regex fallback:", err?.message || err);
+    return parseVoiceTranscript(transcript, language);
+  }
+}
+
+async function parseVoiceAudioAsync(audioBase64, mimeType = "audio/webm", language = "en") {
+  const cleanMime = String(mimeType || "audio/webm").split(";")[0].trim() || "audio/webm";
+  const prompt = getExtractionSchemaPrompt(language, true);
+  const { parsed, model } = await callGeminiJSON(
+    [
+      { text: prompt },
+      { inlineData: { mimeType: cleanMime, data: audioBase64 } },
+    ],
+    14000
+  );
+
+  const transcript = typeof parsed.transcript === "string" ? parsed.transcript.trim() : "";
+  const normalized = normalizeExtractedFields(parsed);
+  const recognizedFields = Object.keys(normalized);
+
+  if (recognizedFields.length === 0 && transcript) {
+    const regexResult = parseVoiceTranscript(transcript, language);
+    return { ...regexResult, transcript, parserMode: `gemini-stt+regex:${model}` };
+  }
+
+  return {
+    success: recognizedFields.length > 0,
+    transcript,
+    extracted: normalized,
+    recognizedFields,
+    ambiguous: [],
+    requiresReview: true,
+    confidence: recognizedFields.length >= 2 ? 0.97 : 0.85,
+    parserMode: `gemini-audio:${model}`,
+    spokenSummary: buildSpokenSummary(normalized, recognizedFields, language),
   };
 }
 
 module.exports = {
   parseVoiceTranscript,
-};
+  parseVoiceTranscriptAsync,
+  parseVoiceAudioAsync,
+}; 

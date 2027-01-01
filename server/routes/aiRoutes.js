@@ -1,6 +1,6 @@
 /**
  * FuelGuard AI - FuelMate Conversational AI Assistant Routes
- * Wires directly to Gemini 3.5 Flash Lite with honest diagnostic errors when unconfigured/unavailable.
+ * Wires directly to Gemini with honest diagnostic errors when unconfigured/unavailable.
  */
 const express = require("express");
 const { authenticateOptional } = require("../middleware/auth");
@@ -18,7 +18,7 @@ router.get("/languages", (req, res) => {
   });
 });
 
-// POST /api/ai/chat (and /api/chat) - Send message to Gemini 3.5 Flash Lite
+// POST /api/ai/chat (and /api/chat) - Send message to Gemini AI
 router.post("/chat", authenticateOptional, aiLimiter, async (req, res) => {
   try {
     const {
@@ -26,6 +26,7 @@ router.post("/chat", authenticateOptional, aiLimiter, async (req, res) => {
       history = [],
       preferredLanguage = "en",
       mode = "chat",
+      assistantScope = "general",
       clientContext = {},
     } = req.body || {};
 
@@ -41,6 +42,9 @@ router.post("/chat", authenticateOptional, aiLimiter, async (req, res) => {
     if (!["chat", "voice"].includes(mode)) {
       return res.status(400).json({ success: false, error: "Invalid assistant mode." });
     }
+    if (!["general", "sports"].includes(assistantScope)) {
+      return res.status(400).json({ success: false, error: "Invalid assistantScope." });
+    }
     if (typeof preferredLanguage !== "string" || preferredLanguage.length > 10) {
       return res.status(400).json({ success: false, error: "Invalid preferredLanguage." });
     }
@@ -48,6 +52,7 @@ router.post("/chat", authenticateOptional, aiLimiter, async (req, res) => {
     const response = await chatWithFuelMate(req.user.id, message.trim(), history, {
       preferredLanguage,
       mode,
+      assistantScope,
       clientContext,
     });
 
@@ -58,6 +63,7 @@ router.post("/chat", authenticateOptional, aiLimiter, async (req, res) => {
       details: {
         queryLength: message.length,
         language: response.language,
+        assistantScope,
         providerMode: response.providerMode,
         provider: response.provider,
       },
