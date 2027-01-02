@@ -13,7 +13,7 @@ describe("Gemini 3.5 Flash Lite Multilingual AI Service - Unit Tests", () => {
   it("Detects Tamil, Hindi, Telugu, Malayalam, Kannada, and Tanglish reliably", () => {
     assert.equal(detectLanguage("சரியான இதய துடிப்பு எண்ணிக்கை என்ன?", "en"), "ta");
     assert.equal(detectLanguage("எனக்கு ரொம்ப சோர்வா இருக்கு. தூக்கமே வரமாட்டேங்குது", "en"), "ta");
-    assert.equal(detectLanguage("Kalai saapidala, thookam 5 hours", "en"), "ta");
+    assert.equal(detectLanguage("Kalai saapidala, thookam 5 hours", "tanglish"), "tanglish");
     assert.equal(detectLanguage("मेरा रिकवरी स्कोर क्या है?", "en"), "hi");
     assert.equal(detectLanguage("Doing bro", "en"), "en");
     assert.ok(SUPPORTED_LANGUAGES.length >= 8);

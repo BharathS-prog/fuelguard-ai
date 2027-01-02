@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   Activity,
   Zap,
@@ -28,7 +28,7 @@ import {
   BarChart2,
 } from "lucide-react";
 
-import { api, getStoredUser, getStoredToken, setStoredToken, setStoredUser } from "./api/client";
+import { api, getStoredUser, getStoredToken, setStoredToken, setStoredUser, subscribeColdStart } from "./api/client";
 import { loadLocalPreferences, saveLocalPreferences } from "./services/preferencesService";
 import {
   dispatchVoiceOrVisualAlert,
@@ -165,6 +165,13 @@ export function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [visualToast, setVisualToast] = useState(null);
+  const [serverWaking, setServerWaking] = useState(false);
+
+  useEffect(() => {
+    const unsubscribe = subscribeColdStart(setServerWaking);
+    api.getHealth().catch(() => {});
+    return unsubscribe;
+  }, []);
 
   // Modals & Drawers
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
@@ -927,6 +934,32 @@ export function App() {
           </div>
         </main>
       </div>
+
+      {serverWaking && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: "fixed",
+            bottom: "18px",
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 9999,
+            background: "rgba(15, 23, 42, 0.92)",
+            border: "1px solid rgba(56, 189, 248, 0.45)",
+            color: "#bae6fd",
+            padding: "8px 16px",
+            borderRadius: "999px",
+            fontSize: "12px",
+            fontWeight: 500,
+            boxShadow: "0 8px 24px rgba(0, 0, 0, 0.35)",
+            backdropFilter: "blur(8px)",
+            pointerEvents: "none",
+          }}
+        >
+          Waking up server...
+        </div>
+      )}
 
       <button
         className="floating-ai-orb-btn"

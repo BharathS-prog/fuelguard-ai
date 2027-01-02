@@ -6,6 +6,7 @@ const Storage = require("../models/storage");
 const { authenticateToken, requireOwnershipOrConsent } = require("../middleware/auth");
 const { evaluateRisk } = require("../engine/riskEngine");
 const { calculatePersonalBaseline } = require("../services/baselineService");
+const { sendSafetyAlert } = require("../services/alertService");
 
 const router = express.Router();
 
@@ -74,6 +75,32 @@ router.post("/", authenticateToken, async (req, res, next) => {
         message: riskResult.emergencyAlert.actionBanner.message,
         link: "/dashboard",
       });
+      sendSafetyAlert({
+        eventKey: `emergency-${userId}-${date}`,
+        severity: "critical",
+        source: "risk-engine",
+        title: "Urgent Medical Symptom Reported",
+        message: riskResult.emergencyAlert.actionBanner.message,
+        metadata: { userId, date, riskScore: riskResult.score, band: riskResult.band },
+      }).catch(() => {});
+    } else if (String(riskResult.band || "").toUpperCase() === "RED" || riskResult.score >= 80) {
+      sendSafetyAlert({
+        eventKey: `red-risk-${userId}-${date}`,
+        severity: "high",
+        source: "risk-engine",
+        title: `RED Recovery Risk (${riskResult.score}/100)`,
+        message:
+          riskResult.recommendations?.[0] ||
+          "Athlete entered RED recovery risk zone. Prioritize rest, fueling, and hydration.",
+        metadata: {
+          userId,
+          date,
+          score: riskResult.score,
+          band: riskResult.band,
+          fatigue: savedCheckIn.fatigue,
+          sleepHours: savedCheckIn.sleepHours,
+        },
+      }).catch(() => {});
     }
 
     res.status(201).json({

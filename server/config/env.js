@@ -40,7 +40,14 @@ const config = Object.freeze({
   JWT_EXPIRES_IN: getEnv("JWT_EXPIRES_IN", "7d"),
   BCRYPT_SALT_ROUNDS: Number.parseInt(getEnv("BCRYPT_SALT_ROUNDS", "10"), 10) || 10,
   GEMINI_API_KEY: getEnv("GEMINI_API_KEY", ""),
-  GEMINI_MODEL: getEnv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+  GEMINI_MODEL: getEnv("GEMINI_MODEL", "gemini-3.5-flash"),
+  GEMINI_LITE_MODEL: getEnv("GEMINI_LITE_MODEL", "gemini-3.5-flash-lite"),
+  GROQ_API_KEY: getEnv("GROQ_API_KEY", ""),
+  GROQ_MODEL: getEnv("GROQ_MODEL", "openai/gpt-oss-120b"),
+  ALERT_WEBHOOK_URL: getEnv("ALERT_WEBHOOK_URL", ""),
+  ALERT_EMAIL_TO: getEnv("ALERT_EMAIL_TO", ""),
+  ALERT_EMAIL_FROM: getEnv("ALERT_EMAIL_FROM", "FuelGuard AI <alerts@fuelguard.ai>"),
+  RESEND_API_KEY: getEnv("RESEND_API_KEY", ""),
   EMERGENCY_PHONE_DEFAULT: getEnv("EMERGENCY_PHONE_DEFAULT", "112"),
   WOKWI_SERIAL_PORT: getEnv("WOKWI_SERIAL_PORT", "rfc2217://localhost:4000"),
   WOKWI_NODE_ENDPOINT: getEnv("WOKWI_NODE_ENDPOINT", "http://localhost:3002/api/wokwi/data"),
@@ -57,10 +64,13 @@ function validateConfig() {
   if (config.SUPABASE_URL && !config.SUPABASE_SERVICE_ROLE_KEY) {
     warnings.push("SUPABASE_URL is set but SUPABASE_SERVICE_ROLE_KEY is missing in server/.env.");
   }
-  if (!config.GEMINI_API_KEY) {
-    warnings.push("GEMINI_API_KEY not configured in .env.local or server/.env. FuelMate AI requires a valid Gemini API key.");
-  } else {
+  if (!config.GEMINI_API_KEY && !config.GROQ_API_KEY) {
+    warnings.push("Neither GEMINI_API_KEY nor GROQ_API_KEY configured in .env.local or server/.env. FuelMate AI requires at least one key.");
+  } else if (config.GEMINI_API_KEY) {
     console.log(`🔑 [Config] GEMINI_API_KEY loaded from ${geminiKeySource || "process.env"} (length: ${config.GEMINI_API_KEY.trim().length}).`);
+  }
+  if (config.GROQ_API_KEY) {
+    console.log(`🔑 [Config] GROQ_API_KEY configured (failover active, length: ${config.GROQ_API_KEY.trim().length}).`);
   }
   if (config.isProduction && config.JWT_SECRET.includes("dev-secret")) {
     warnings.push("SECURITY WARNING: Change JWT_SECRET in production environment!");

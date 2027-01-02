@@ -5,6 +5,24 @@
 
 const API_BASE = import.meta.env.VITE_API_URL || "/api";
 
+const coldStartListeners = new Set();
+let slowRequestCount = 0;
+
+function emitColdStart(waking) {
+  coldStartListeners.forEach((cb) => {
+    try {
+      cb(waking);
+    } catch {
+      // ignore
+    }
+  });
+}
+
+export function subscribeColdStart(listener) {
+  coldStartListeners.add(listener);
+  return () => coldStartListeners.delete(listener);
+}
+
 export function getStoredToken() {
   return localStorage.getItem("fuelguard_token") || "";
 }
@@ -74,6 +92,17 @@ export async function apiRequest(
     signal.addEventListener("abort", onExternalAbort, { once: true });
   }
 
+  const shouldTrackColdStart = endpoint.startsWith("/health") || endpoint.startsWith("/ai/chat") || endpoint.startsWith("/chat");
+  let coldStartTimer = null;
+  let markedSlow = false;
+  if (shouldTrackColdStart) {
+    coldStartTimer = setTimeout(() => {
+      markedSlow = true;
+      slowRequestCount += 1;
+      emitColdStart(true);
+    }, 3000);
+  }
+
   let response;
   try {
     response = await fetch(`${API_BASE}${endpoint}`, {
@@ -91,6 +120,11 @@ export async function apiRequest(
     throw new Error(err?.message || "Network error contacting FuelGuard server.");
   } finally {
     clearTimeout(timeoutId);
+    if (coldStartTimer) clearTimeout(coldStartTimer);
+    if (markedSlow) {
+      slowRequestCount = Math.max(0, slowRequestCount - 1);
+      if (slowRequestCount === 0) emitColdStart(false);
+    }
     if (signal) {
       signal.removeEventListener("abort", onExternalAbort);
     }
@@ -113,6 +147,9 @@ export async function apiRequest(
 }
 
 export const api = {
+  // Health
+  getHealth: () => apiRequest("/health", { timeoutMs: 30000 }),
+
   // Auth
   login: (email, password) => apiRequest("/auth/login", { method: "POST", body: { email, password } }),
   demoSwitch: (email, role) => apiRequest("/auth/demo-switch", { method: "POST", body: { email, role } }),

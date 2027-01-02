@@ -30,6 +30,9 @@ function getWelcomeMessage(lang) {
   if (lang === "ta") {
     return "வணக்கம்! நான் FuelMate AI. அன்றாட வாழ்க்கை, படிப்பு, கோடிங், சமையல், பயணம், பொது அறிவு, உடல்நலம் அல்லது உங்கள் FuelGuard மீட்பு நிலை — எதுவாக இருந்தாலும் கேட்கலாம்.";
   }
+  if (lang === "tanglish") {
+    return "Vanakkam! Naan FuelMate AI. Coding, study, everyday questions, illana unga FuelGuard recovery metrics — edhuvenaalum kelunga!";
+  }
   return "Hi! I am FuelMate AI. Ask me anything — everyday questions, coding, studies, travel, cooking, health, or your live FuelGuard recovery status.";
 }
 
@@ -39,6 +42,13 @@ function getQuickQuestions(lang) {
       { label: "பொது கேள்வி", query: "Python-ல் API என்றால் என்ன? சுருக்கமாகச் சொல்லு" },
       { label: "Recovery நிலை", query: "என் recovery நிலை என்ன?" },
       { label: "சோர்வு & தூக்கம்", query: "எனக்கு ரொம்ப சோர்வா இருக்கு. தூக்கம் சரியா வரல" },
+    ];
+  }
+  if (lang === "tanglish") {
+    return [
+      { label: "My Recovery", query: "Ennoda recovery status eppadi irukku?" },
+      { label: "7-Day Trends", query: "Ennoda 7-day trend summarize pannunga" },
+      { label: "Hydration Tip", query: "Inniku workout apram enna saapidalam?" },
     ];
   }
   return [
@@ -159,8 +169,14 @@ export function FuelMateDrawer({
   const [savingReminderId, setSavingReminderId] = useState(null);
   const messagesEndRef = useRef(null);
   const recognitionRef = useRef(null);
+  const languageRef = useRef(activeLang);
 
   useEffect(() => {
+    languageRef.current = activeLang;
+    if (recognitionRef.current) {
+      const meta = getLanguageMeta(activeLang);
+      recognitionRef.current.lang = meta.speechLang || meta.bcp47 || "en-IN";
+    }
     setMessages((prev) => {
       if (prev.length === 1 && (prev[0].id === "welcome-1" || prev[0].id === "cleared-welcome")) {
         return [{ ...prev[0], text: getWelcomeMessage(activeLang), language: activeLang }];
@@ -177,9 +193,9 @@ export function FuelMateDrawer({
       return;
     }
 
-    const langMeta = getLanguageMeta(activeLang);
+    const langMeta = getLanguageMeta(languageRef.current);
     const rec = createSpeechRecognizer({
-      lang: preferences.voiceRecognitionLang || (activeLang === "en" ? "en-IN" : langMeta.bcp47),
+      lang: langMeta.speechLang || langMeta.bcp47 || "en-IN",
       silenceAutoStopMs: 0,
       onStart: () => {
         setIsListening(true);
@@ -257,9 +273,13 @@ export function FuelMateDrawer({
 
   const handleLanguageChange = (newLang) => {
     const meta = getLanguageMeta(newLang);
+    languageRef.current = newLang;
+    if (recognitionRef.current) {
+      recognitionRef.current.lang = meta.speechLang || meta.bcp47 || "en-IN";
+    }
     onUpdatePreferences?.({
       preferredLanguage: newLang,
-      voiceRecognitionLang: meta.bcp47,
+      voiceRecognitionLang: meta.speechLang || meta.bcp47,
     });
   };
 
@@ -308,9 +328,10 @@ export function FuelMateDrawer({
     setLoading(true);
     setMicStatus("");
 
+    const requestLang = languageRef.current;
     try {
       const res = await api.chatAI(text.trim(), historyPayload, {
-        preferredLanguage: activeLang,
+        preferredLanguage: requestLang,
         mode: "chat",
         assistantScope: "general",
         clientContext: currentContext,
@@ -325,7 +346,7 @@ export function FuelMateDrawer({
           role: "assistant",
           text: bodyText,
           spokenText: res.response.spokenText || bodyText,
-          language: res.response.language || activeLang,
+          language: res.response.language || requestLang,
           provider: res.response.provider || "FuelMate AI",
           providerMode: res.response.providerMode || "gemini",
           isEmergency: res.response.isEmergency,
@@ -548,6 +569,34 @@ export function FuelMateDrawer({
                           {savingReminderId === m.id ? "Saving..." : "Confirm Reminder"}
                         </button>
                       )}
+                    </div>
+                  )}
+
+                  {m.pendingAction?.type === "DRAFT_ALERT" && (
+                    <div className="inline-reminder-confirm-box">
+                      <div>
+                        <strong>Draft {m.pendingAction.recipient || "Coach"} Alert ({m.pendingAction.severity || "high"})</strong>
+                        <small>{m.pendingAction.summary}</small>
+                      </div>
+                      <button
+                        type="button"
+                        className="secondary-button small-btn"
+                        onClick={() => handleCopyText(m.id, `[FuelGuard ${String(m.pendingAction.severity || "high").toUpperCase()}] ${m.pendingAction.summary || bodyText}`)}
+                      >
+                        <Copy size={12} /> Copy Alert
+                      </button>
+                    </div>
+                  )}
+
+                  {m.pendingAction?.type === "LOG_CHECKIN" && (
+                    <div className="inline-reminder-confirm-box">
+                      <div>
+                        <strong>Check-In Action Proposed</strong>
+                        <small>
+                          Sleep: {m.pendingAction.sleepHours ?? "—"}h • Hydration: {m.pendingAction.hydrationLiters ?? "—"}L • Fatigue: {m.pendingAction.fatigue ?? "—"}/10
+                        </small>
+                      </div>
+                      <span className="status-pill active">Ready</span>
                     </div>
                   )}
 

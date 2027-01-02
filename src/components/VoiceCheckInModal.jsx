@@ -25,6 +25,7 @@ import { LANGUAGE_OPTIONS, getLanguageMeta } from "../services/preferencesServic
 import {
   getSpeechCapabilities,
   createSpeechRecognizer,
+  createVoiceActivityMonitor,
   canRecordAudio,
   startAudioCheckInRecording,
   speakText,
@@ -44,6 +45,9 @@ function looksLikeCheckInStatement(text = "") {
 function getConversationWelcome(lang) {
   if (lang === "ta") {
     return "வணக்கம்! நான் FuelMate AI. அன்றாட வாழ்க்கை, படிப்பு, கோடிங், சமையல், பயணம், உடல்நலம் அல்லது உங்கள் FuelGuard மீட்பு நிலை — எதைப் பற்றியும் கேளுங்கள்.";
+  }
+  if (lang === "tanglish") {
+    return "Vanakkam! Naan FuelMate AI. Coding, study, everyday questions, illana unga FuelGuard recovery status — edhuvenaalum pesunga illana type pannunga!";
   }
   return "Hi! I am FuelMate AI. Ask me any everyday question — coding, studies, travel, cooking, health, or your recovery status.";
 }
@@ -161,6 +165,11 @@ export function VoiceCheckInModal({
   const autoListenRef = useRef(false);
   const assistantTabRef = useRef(initialTab);
   const isOpenRef = useRef(isOpen);
+  const languageRef = useRef(activeLang);
+  const isSpeakingRef = useRef(false);
+  const isLoadingTTSRef = useRef(false);
+  const isListeningRef = useRef(false);
+  const vadMonitorRef = useRef(null);
 
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
@@ -187,6 +196,16 @@ export function VoiceCheckInModal({
   useEffect(() => { autoListenRef.current = autoListen; }, [autoListen]);
   useEffect(() => { assistantTabRef.current = assistantTab; }, [assistantTab]);
   useEffect(() => { isOpenRef.current = isOpen; }, [isOpen]);
+  useEffect(() => { isSpeakingRef.current = isSpeaking; }, [isSpeaking]);
+  useEffect(() => { isLoadingTTSRef.current = isLoadingTTS; }, [isLoadingTTS]);
+  useEffect(() => { isListeningRef.current = isListening; }, [isListening]);
+  useEffect(() => {
+    languageRef.current = activeLang;
+    if (recognitionRef.current) {
+      const meta = getLanguageMeta(activeLang);
+      recognitionRef.current.lang = meta.speechLang || meta.bcp47 || "en-IN";
+    }
+  }, [activeLang]);
 
   useEffect(() => {
     if (!isListening) {
@@ -212,6 +231,10 @@ export function VoiceCheckInModal({
     setIsSpeaking(false);
     setLoadingTurnId(null);
     setSpeakingTurnId(null);
+    if (vadMonitorRef.current) {
+      try { vadMonitorRef.current.stop(); } catch { }
+      vadMonitorRef.current = null;
+    }
     if (mediaRecorderRef.current) {
       try { mediaRecorderRef.current.cancel?.(); } catch { }
       mediaRecorderRef.current = null;
@@ -282,7 +305,9 @@ export function VoiceCheckInModal({
     assistantTab === "conversation"
       ? activeLang === "ta"
         ? ["நாளைக் காலையில் செய்ய எளிமையான காலை உணவு சொல்லு", "Python-ல் API என்றால் என்ன?", "என் recovery நிலை என்ன?"]
-        : ["Explain Python async/await simply", "Give me a quick 15-minute dinner idea", "How is my recovery looking right now?"]
+        : activeLang === "tanglish"
+          ? ["Ennoda recovery score eppadi irukku?", "Ennoda 7-day trend summarize pannunga", "Inniku workout apram enna saapidalam?"]
+          : ["Explain Python async/await simply", "Give me a quick 15-minute dinner idea", "How is my recovery looking right now?"]
       : activeLang === "ta"
         ? ["நேற்று 5 மணி நேரம் தூங்கினேன், காலை உணவு சாப்பிடவில்லை, 90 நிமிடம் கால்பந்து, சோர்வு 8", "I slept 6 hours, skipped breakfast, trained football for 90 minutes, fatigue 8"]
         : ["I slept 6 hours, skipped breakfast, trained football for 90 minutes, fatigue 8", "Slept 8 hours, ran 45 minutes moderate intensity, hydration 3 liters, soreness 3"];
@@ -385,10 +410,10 @@ export function VoiceCheckInModal({
       }
     }
 
-    const meta = getLanguageMeta(activeLang);
+    const meta = getLanguageMeta(languageRef.current);
     const rec = createSpeechRecognizer({
-      lang: preferences.voiceRecognitionLang || (activeLang === "en" ? "en-IN" : meta.bcp47),
-      silenceAutoStopMs: assistantTabRef.current === "conversation" ? 1300 : 0,
+      lang: meta.speechLang || meta.bcp47 || "en-IN",
+      silenceAutoStopMs: assistantTabRef.current === "conversation" ? 1500 : 0,
       onStart: () => {
         setIsListening(true);
         setLiveTranscript("");
@@ -485,12 +510,13 @@ export function VoiceCheckInModal({
     setChatError("");
     setStatusMessage("");
 
-    const checkInPromise = looksLikeCheckInStatement(text) ? api.parseVoice(text, activeLang).catch(() => null) : Promise.resolve(null);
+    const requestLang = languageRef.current;
+    const checkInPromise = looksLikeCheckInStatement(text) ? api.parseVoice(text, requestLang).catch(() => null) : Promise.resolve(null);
 
     try {
       const [res, parseRes] = await Promise.all([
         api.chatAI(text, historyPayload, {
-          preferredLanguage: activeLang,
+          preferredLanguage: requestLang,
           mode: "voice",
           assistantScope: "general",
           clientContext: { latestCheckIn, latestRisk, sensorData },
@@ -508,7 +534,7 @@ export function VoiceCheckInModal({
           role: "assistant",
           text: bodyText,
           spokenText: res.response.spokenText || bodyText,
-          language: res.response.language || activeLang,
+          language: res.response.language || requestLang,
           provider: res.response.provider,
           isEmergency: res.response.isEmergency,
           pendingAction: res.response.pendingAction || null,
@@ -648,7 +674,11 @@ export function VoiceCheckInModal({
                 onChange={(e) => {
                   const code = e.target.value;
                   const meta = getLanguageMeta(code);
-                  onUpdatePreferences?.({ preferredLanguage: code, voiceRecognitionLang: meta.bcp47 });
+                  languageRef.current = code;
+                  if (recognitionRef.current) {
+                    recognitionRef.current.lang = meta.speechLang || meta.bcp47 || "en-IN";
+                  }
+                  onUpdatePreferences?.({ preferredLanguage: code, voiceRecognitionLang: meta.speechLang || meta.bcp47 });
                 }}
                 className="drawer-lang-select"
               >
@@ -687,8 +717,54 @@ export function VoiceCheckInModal({
             </span>
             {assistantTab === "conversation" && (
               <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", cursor: "pointer" }}>
-                <input type="checkbox" checked={autoListen} onChange={(e) => setAutoListen(e.target.checked)} disabled={!capabilities.hasRecognition} />
-                <span>Auto-Listen after speaking</span>
+                <input
+                  type="checkbox"
+                  checked={autoListen}
+                  onChange={async (e) => {
+                    const enabled = e.target.checked;
+                    setAutoListen(enabled);
+                    autoListenRef.current = enabled;
+                    if (enabled && capabilities.hasRecognition) {
+                      try {
+                        if (vadMonitorRef.current) {
+                          vadMonitorRef.current.stop();
+                          vadMonitorRef.current = null;
+                        }
+                        vadMonitorRef.current = await createVoiceActivityMonitor({
+                          silenceMs: 1500,
+                          isPlaybackActive: () => isSpeakingRef.current || isLoadingTTSRef.current,
+                          onBargeIn: () => {
+                            setIsSpeaking(false);
+                            setIsLoadingTTS(false);
+                            setSpeakingTurnId(null);
+                            setLoadingTurnId(null);
+                            setStatusMessage("Barge-in detected — listening...");
+                            if (!isListeningRef.current) startListening();
+                          },
+                          onSpeechStart: () => {
+                            if (isOpenRef.current && assistantTabRef.current === "conversation" && !isListeningRef.current && !isSpeakingRef.current) {
+                              startListening();
+                            }
+                          },
+                          onSpeechEnd: () => {
+                            if (isListeningRef.current) stopListening();
+                          },
+                        });
+                        setStatusMessage("Hands-Free Auto-Listen & Barge-In active.");
+                      } catch (err) {
+                        setAutoListen(false);
+                        autoListenRef.current = false;
+                        setStatusMessage(`Hands-Free mic unavailable: ${err?.message || "Permission denied"}`);
+                      }
+                    } else if (vadMonitorRef.current) {
+                      vadMonitorRef.current.stop();
+                      vadMonitorRef.current = null;
+                      setStatusMessage("Hands-Free Auto-Listen disabled.");
+                    }
+                  }}
+                  disabled={!capabilities.hasRecognition}
+                />
+                <span>Hands-Free Auto-Listen</span>
               </label>
             )}
           </div>
@@ -875,6 +951,53 @@ export function VoiceCheckInModal({
                                 {savingRemId === turn.id ? "Saving..." : "Confirm Reminder"}
                               </button>
                             )}
+                          </div>
+                        )}
+
+                        {turn.pendingAction?.type === "DRAFT_ALERT" && (
+                          <div className="inline-reminder-confirm-box">
+                            <div>
+                              <strong>Draft {turn.pendingAction.recipient || "Coach"} Alert ({turn.pendingAction.severity || "high"})</strong>
+                              <small>{turn.pendingAction.summary}</small>
+                            </div>
+                            <button
+                              type="button"
+                              className="secondary-button small-btn"
+                              onClick={() => navigator.clipboard?.writeText(`[FuelGuard ${String(turn.pendingAction.severity || "high").toUpperCase()}] ${turn.pendingAction.summary || bodyText}`)}
+                            >
+                              Copy Alert
+                            </button>
+                          </div>
+                        )}
+
+                        {turn.pendingAction?.type === "LOG_CHECKIN" && (
+                          <div className="inline-reminder-confirm-box">
+                            <div>
+                              <strong>Check-In Action Proposed</strong>
+                              <small>
+                                Sleep: {turn.pendingAction.sleepHours ?? "—"}h • Hydration: {turn.pendingAction.hydrationLiters ?? "—"}L • Fatigue: {turn.pendingAction.fatigue ?? "—"}/10
+                              </small>
+                            </div>
+                            <button
+                              type="button"
+                              className="primary-button small-btn"
+                              disabled={savingTurnCheckInId === turn.id}
+                              onClick={() =>
+                                handleApplyDetectedCheckIn(turn.id, {
+                                  extracted: {
+                                    sleepHours: turn.pendingAction.sleepHours ? Number(turn.pendingAction.sleepHours) : undefined,
+                                    hydrationLiters: turn.pendingAction.hydrationLiters ? Number(turn.pendingAction.hydrationLiters) : undefined,
+                                    workoutDuration: turn.pendingAction.workoutDuration ? Number(turn.pendingAction.workoutDuration) : undefined,
+                                    fatigue: turn.pendingAction.fatigue ? Number(turn.pendingAction.fatigue) : undefined,
+                                    soreness: turn.pendingAction.soreness ? Number(turn.pendingAction.soreness) : undefined,
+                                    activityType: turn.pendingAction.activityType || undefined,
+                                  },
+                                  transcript: "",
+                                })
+                              }
+                            >
+                              <CheckCircle2 size={12} /> Save Check-In
+                            </button>
                           </div>
                         )}
 

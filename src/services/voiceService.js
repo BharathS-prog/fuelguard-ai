@@ -19,6 +19,7 @@ const criticalTracker = {
 const CRITICAL_COOLDOWN_MS = 60_000;
 
 function detectSpeechLanguage(text = "", fallback = "en") {
+  if (fallback === "tanglish") return "tanglish";
   const s = String(text || "");
   if (/[\u0B80-\u0BFF]/.test(s)) return "ta";
   if (/[\u0C00-\u0C7F]/.test(s)) return "te";
@@ -198,6 +199,7 @@ export function stopSpeaking() {
   if (currentAudio) {
     try {
       currentAudio.pause();
+      currentAudio.currentTime = 0;
       if (currentAudio.src?.startsWith("blob:")) URL.revokeObjectURL(currentAudio.src);
       currentAudio.src = "";
     } catch {
@@ -532,6 +534,108 @@ export function createSpeechRecognizer({
   };
 
   return recognition;
+}
+
+/**
+ * Web Audio API Voice Activity Detection (VAD) monitor for Hands-Free Auto-Listen & Instant Barge-In.
+ * Uses AnalyserNode RMS volume thresholding with echoCancellation, noiseSuppression, and autoGainControl.
+ */
+export async function createVoiceActivityMonitor({
+  threshold = 0.045,
+  bargeInThreshold = 0.065,
+  silenceMs = 1500,
+  isPlaybackActive = () => false,
+  onSpeechStart,
+  onSpeechEnd,
+  onBargeIn,
+  onVolume,
+} = {}) {
+  if (typeof window === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+    throw new Error("Microphone VAD is unavailable in this browser.");
+  }
+
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  });
+
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const audioCtx = new AudioCtx();
+  if (audioCtx.state === "suspended") {
+    await audioCtx.resume().catch(() => {});
+  }
+
+  const source = audioCtx.createMediaStreamSource(stream);
+  const analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 512;
+  analyser.smoothingTimeConstant = 0.25;
+  source.connect(analyser);
+
+  const dataArray = new Uint8Array(analyser.fftSize);
+  let active = true;
+  let speaking = false;
+  let lastVoiceAt = 0;
+  let rafId = null;
+
+  const tick = () => {
+    if (!active) return;
+    analyser.getByteTimeDomainData(dataArray);
+    let sumSq = 0;
+    for (let i = 0; i < dataArray.length; i++) {
+      const norm = (dataArray[i] - 128) / 128;
+      sumSq += norm * norm;
+    }
+    const rms = Math.sqrt(sumSq / dataArray.length);
+    onVolume?.(rms);
+
+    const now = performance.now();
+    const playbackOn = Boolean(isPlaybackActive());
+    const effectiveThreshold = playbackOn ? bargeInThreshold : threshold;
+
+    if (rms >= effectiveThreshold) {
+      lastVoiceAt = now;
+      if (playbackOn) {
+        stopSpeaking();
+        speaking = true;
+        onBargeIn?.(rms);
+      } else if (!speaking) {
+        speaking = true;
+        onSpeechStart?.(rms);
+      }
+    } else if (speaking && now - lastVoiceAt >= silenceMs) {
+      speaking = false;
+      onSpeechEnd?.();
+    }
+
+    rafId = requestAnimationFrame(tick);
+  };
+
+  rafId = requestAnimationFrame(tick);
+
+  return {
+    stop() {
+      active = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      try {
+        source.disconnect();
+      } catch {
+        // ignore
+      }
+      try {
+        stream.getTracks().forEach((t) => t.stop());
+      } catch {
+        // ignore
+      }
+      try {
+        if (audioCtx.state !== "closed") audioCtx.close().catch(() => {});
+      } catch {
+        // ignore
+      }
+    },
+  };
 }
 
 export function buildDetailedCriticalAlertMessage({

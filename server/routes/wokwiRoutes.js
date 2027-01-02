@@ -14,6 +14,7 @@
  */
 const express = require("express");
 const WebSocket = require("ws");
+const { sendSafetyAlert } = require("../services/alertService");
 
 const MAX_HISTORY = 100;
 const MAX_EVENTS = 100;
@@ -93,6 +94,22 @@ function addSensorReading(data) {
 
     console.log(`[Wokwi Sensor Event]: ${data.riskName} (Level ${data.riskLevel})`);
     lastRiskLevel = data.riskLevel;
+
+    if (data.riskLevel >= 3) {
+      sendSafetyAlert({
+        eventKey: `iot-level-${data.riskLevel}-${data.riskName}`,
+        severity: data.riskLevel >= 4 ? "critical" : "high",
+        source: "esp32-iot",
+        title: `IoT Hazard Level ${data.riskLevel} (${data.riskName})`,
+        message: `${data.message || "Hardware safety threshold breached."} Temp: ${data.temperature}°C, Motion: ${data.motion}.`,
+        metadata: {
+          temperature: data.temperature,
+          motion: data.motion,
+          riskLevel: data.riskLevel,
+          riskName: data.riskName,
+        },
+      }).catch(() => {});
+    }
   }
 
   return reading;

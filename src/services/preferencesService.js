@@ -4,19 +4,20 @@
  */
 
 export const LANGUAGE_OPTIONS = [
-  { code: "en", bcp47: "en-US", name: "English", nativeName: "English", fallbackSupported: true },
-  { code: "ta", bcp47: "ta-IN", name: "Tamil", nativeName: "தமிழ்", fallbackSupported: true },
-  { code: "hi", bcp47: "hi-IN", name: "Hindi", nativeName: "हिन्दी", fallbackSupported: false },
-  { code: "te", bcp47: "te-IN", name: "Telugu", nativeName: "తెలుగు", fallbackSupported: false },
-  { code: "ml", bcp47: "ml-IN", name: "Malayalam", nativeName: "മലയാളം", fallbackSupported: false },
-  { code: "kn", bcp47: "kn-IN", name: "Kannada", nativeName: "ಕನ್ನಡ", fallbackSupported: false },
-  { code: "bn", bcp47: "bn-IN", name: "Bengali", nativeName: "বাংলা", fallbackSupported: false },
-  { code: "mr", bcp47: "mr-IN", name: "Marathi", nativeName: "मराठी", fallbackSupported: false },
+  { code: "en", label: "English", bcp47: "en-IN", speechLang: "en-IN", ttsLang: "en-IN", name: "English", nativeName: "English", fallbackSupported: true },
+  { code: "ta", label: "Tamil", bcp47: "ta-IN", speechLang: "ta-IN", ttsLang: "ta-IN", name: "Tamil", nativeName: "தமிழ்", fallbackSupported: true },
+  { code: "tanglish", label: "Tanglish", bcp47: "en-IN", speechLang: "en-IN", ttsLang: "ta-IN", name: "Tanglish", nativeName: "Tanglish", fallbackSupported: true },
+  { code: "hi", label: "Hindi", bcp47: "hi-IN", speechLang: "hi-IN", ttsLang: "hi-IN", name: "Hindi", nativeName: "हिन्दी", fallbackSupported: false },
+  { code: "te", label: "Telugu", bcp47: "te-IN", speechLang: "te-IN", ttsLang: "te-IN", name: "Telugu", nativeName: "తెలుగు", fallbackSupported: false },
+  { code: "ml", label: "Malayalam", bcp47: "ml-IN", speechLang: "ml-IN", ttsLang: "ml-IN", name: "Malayalam", nativeName: "മലയാളം", fallbackSupported: false },
+  { code: "kn", label: "Kannada", bcp47: "kn-IN", speechLang: "kn-IN", ttsLang: "kn-IN", name: "Kannada", nativeName: "ಕನ್ನಡ", fallbackSupported: false },
+  { code: "bn", label: "Bengali", bcp47: "bn-IN", speechLang: "bn-IN", ttsLang: "bn-IN", name: "Bengali", nativeName: "বাংলা", fallbackSupported: false },
+  { code: "mr", label: "Marathi", bcp47: "mr-IN", speechLang: "mr-IN", ttsLang: "mr-IN", name: "Marathi", nativeName: "मराठी", fallbackSupported: false },
 ];
 
 export const DEFAULT_PREFERENCES = {
   preferredLanguage: "en",
-  voiceRecognitionLang: "en-US",
+  voiceRecognitionLang: "en-IN",
   ttsVoiceURI: "",
   ttsSpeed: 1.0,
   theme: "dark",

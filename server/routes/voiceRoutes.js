@@ -1,7 +1,9 @@
 /**
- * FuelGuard AI - Voice Check-In (Text + Audio) & Free Google TTS Routes
- * Primary TTS: google-tts-api (free, HTTPS, no API key required)
- * Fallback TTS: Gemini TTS (used automatically if Google TTS fails)
+ * FuelGuard AI - Voice Check-In (Text + Audio) & Neural TTS Routes
+ * Primary TTS: Microsoft Edge Neural TTS (msedge-tts)
+ *   - Tamil: ta-IN-ValluvarNeural (rate: "+4%", pitch: "-2Hz") -> fallback ta-IN-PallaviNeural
+ *   - English / Tanglish / Multilingual: en-US-AndrewMultilingualNeural -> fallback en-IN-PrabhatNeural
+ * Fallbacks: google-tts-api -> Gemini TTS -> browser speechSynthesis
  */
 const dns = require("dns");
 try {
@@ -13,13 +15,36 @@ try {
 const express = require("express");
 const crypto = require("crypto");
 const googleTTS = require("google-tts-api");
+const { MsEdgeTTS, OUTPUT_FORMAT } = require("msedge-tts");
 const { config } = require("../config/env");
 const { authenticateOptional } = require("../middleware/auth");
 const { parseVoiceTranscriptAsync, parseVoiceAudioAsync } = require("../services/voiceParser");
 
 const router = express.Router();
 
+const EDGE_TTS_TIMEOUT_MS = 10000;
 const GOOGLE_TTS_TIMEOUT_MS = 8000;
+
+const NEURAL_VOICE_CONFIG = {
+  ta: [
+    { voice: "ta-IN-ValluvarNeural", rate: "+4%", pitch: "-2Hz" },
+    { voice: "ta-IN-PallaviNeural", rate: "+3%", pitch: "0Hz" },
+  ],
+  en: [
+    { voice: "en-US-AndrewMultilingualNeural", rate: "+4%", pitch: "-1Hz" },
+    { voice: "en-IN-PrabhatNeural", rate: "+4%", pitch: "-1Hz" },
+  ],
+  tanglish: [
+    { voice: "en-US-AndrewMultilingualNeural", rate: "+4%", pitch: "-1Hz" },
+    { voice: "en-IN-PrabhatNeural", rate: "+4%", pitch: "-1Hz" },
+  ],
+  hi: [{ voice: "hi-IN-MadhurNeural", rate: "+4%", pitch: "-1Hz" }],
+  te: [{ voice: "te-IN-MohanNeural", rate: "+4%", pitch: "-1Hz" }],
+  ml: [{ voice: "ml-IN-MidhunNeural", rate: "+4%", pitch: "-1Hz" }],
+  kn: [{ voice: "kn-IN-GaganNeural", rate: "+4%", pitch: "-1Hz" }],
+  bn: [{ voice: "bn-IN-BashkarNeural", rate: "+4%", pitch: "-1Hz" }],
+  mr: [{ voice: "mr-IN-ManoharNeural", rate: "+4%", pitch: "-1Hz" }],
+};
 
 // --- Gemini Fallback TTS Configuration ---
 const PRIMARY_TTS_MODEL = process.env.GEMINI_TTS_MODEL || "gemini-3.8-flash-tts";
@@ -35,6 +60,7 @@ const PER_ATTEMPT_TIMEOUT_MS = 9000;
 const LANGUAGE_NAMES = {
   en: "English",
   ta: "Tamil",
+  tanglish: "Tanglish",
   hi: "Hindi",
   te: "Telugu",
   ml: "Malayalam",
@@ -97,6 +123,7 @@ function getApiKey() {
 }
 
 function detectEffectiveSpeechLang(rawText = "", fallbackLang = "en") {
+  if (fallbackLang === "tanglish") return "tanglish";
   const s = String(rawText || "");
   if (/[\u0B80-\u0BFF]/.test(s)) return "ta";
   if (/[\u0C00-\u0C7F]/.test(s)) return "te";
@@ -196,8 +223,66 @@ function withTimeout(promise, ms, label) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+async function synthesizeWithEdgeNeuralTTS({ text, lang, preferFemale = false }) {
+  const candidates = [...(NEURAL_VOICE_CONFIG[lang] || NEURAL_VOICE_CONFIG.en)];
+  if (lang === "ta" && preferFemale && candidates.length > 1) {
+    candidates.reverse();
+  }
+
+  let lastErr = null;
+  for (const cfg of candidates) {
+    const tts = new MsEdgeTTS();
+    try {
+      await withTimeout(
+        tts.setMetadata(cfg.voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3),
+        EDGE_TTS_TIMEOUT_MS,
+        `edge-tts-init-${cfg.voice}`
+      );
+
+      const streamResult = tts.toStream(text, {
+        rate: cfg.rate,
+        pitch: cfg.pitch,
+      });
+      const audioStream = streamResult?.audioStream || streamResult;
+
+      const audioBuffer = await withTimeout(
+        new Promise((resolve, reject) => {
+          const chunks = [];
+          audioStream.on("data", (chunk) => chunks.push(chunk));
+          audioStream.on("end", () => resolve(Buffer.concat(chunks)));
+          audioStream.on("error", reject);
+        }),
+        EDGE_TTS_TIMEOUT_MS,
+        `edge-tts-stream-${cfg.voice}`
+      );
+
+      if (!audioBuffer || audioBuffer.length === 0) {
+        throw new Error(`Edge Neural TTS (${cfg.voice}) returned empty audio.`);
+      }
+
+      return {
+        audioBase64: audioBuffer.toString("base64"),
+        mimeType: "audio/mpeg",
+        voice: cfg.voice,
+        model: "edge-neural-tts",
+        provider: "edge-neural-tts",
+      };
+    } catch (err) {
+      lastErr = err;
+      console.warn(`[Voice TTS] Edge Neural ${cfg.voice} failed (${err?.message || err}); trying next voice...`);
+    } finally {
+      try {
+        tts.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
+  throw lastErr || new Error("Edge Neural TTS failed on all configured voices.");
+}
+
 async function synthesizeWithGoogleTTS({ text, lang }) {
-  const safeLang = LANGUAGE_NAMES[lang] ? lang : "ta";
+  const safeLang = lang === "tanglish" ? "en" : LANGUAGE_NAMES[lang] ? lang : "ta";
   const results = await withTimeout(
     googleTTS.getAllAudioBase64(text, {
       lang: safeLang,
@@ -358,7 +443,7 @@ router.post("/tts", authenticateOptional, async (req, res) => {
 
     const cacheKey = crypto
       .createHash("sha1")
-      .update(`google-tts:${targetLang}:${preparedText}`)
+      .update(`edge-neural:${targetLang}:${req.body?.voice || ""}:${preparedText}`)
       .digest("hex");
 
     if (audioCache.has(cacheKey)) {
@@ -376,26 +461,38 @@ router.post("/tts", authenticateOptional, async (req, res) => {
     // Deduplicate concurrent clicks for the exact same audio instead of blocking unrelated clicks
     let pendingPromise = inFlightTTS.get(cacheKey);
     if (!pendingPromise) {
+      const preferFemale = String(req.body?.voice || "").toLowerCase().includes("pallavi");
       pendingPromise = (async () => {
         try {
-          return await synthesizeWithGoogleTTS({
+          return await synthesizeWithEdgeNeuralTTS({
             text: preparedText,
             lang: targetLang,
+            preferFemale,
           });
-        } catch (googleErr) {
+        } catch (edgeErr) {
           console.warn(
-            `[Voice TTS] Google TTS failed (${googleErr?.message || googleErr}); falling back to Gemini TTS...`
+            `[Voice TTS] Edge Neural TTS failed (${edgeErr?.message || edgeErr}); falling back to Google TTS...`
           );
-          const ttsClient = await getTTSClient();
-          if (!ttsClient.interactions || typeof ttsClient.interactions.create !== "function") {
-            throw googleErr;
+          try {
+            return await synthesizeWithGoogleTTS({
+              text: preparedText,
+              lang: targetLang,
+            });
+          } catch (googleErr) {
+            console.warn(
+              `[Voice TTS] Google TTS failed (${googleErr?.message || googleErr}); falling back to Gemini TTS...`
+            );
+            const ttsClient = await getTTSClient();
+            if (!ttsClient.interactions || typeof ttsClient.interactions.create !== "function") {
+              throw googleErr;
+            }
+            return synthesizeWithGeminiFallback({
+              ttsClient,
+              preparedText,
+              effectiveStyle,
+              selectedVoice,
+            });
           }
-          return synthesizeWithGeminiFallback({
-            ttsClient,
-            preparedText,
-            effectiveStyle,
-            selectedVoice,
-          });
         }
       })();
       inFlightTTS.set(cacheKey, pendingPromise);
